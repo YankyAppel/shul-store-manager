@@ -23,16 +23,16 @@ describe('sync engine push cycle', () => {
     const transport = new FakeTransport();
     enableSync(db);
     const category = {
-      eventId: '00000000-0000-0000-0000-000000000011',
+      eventId: '00000000-0000-4000-8000-000000000011',
       storeId: TEST_STORE_ID,
-      deviceId: '00000000-0000-0000-0000-000000000099',
+      deviceId: '00000000-0000-4000-8000-000000000099',
       cloudId: 2,
       sequence: 1,
       entityType: 'category' as const,
-      entityId: '00000000-0000-0000-0000-000000000012',
+      entityId: '00000000-0000-4000-8000-000000000012',
       operation: 'upsert' as const,
       payload: {
-        id: '00000000-0000-0000-0000-000000000012',
+        id: '00000000-0000-4000-8000-000000000012',
         name: 'Remote',
         secondaryName: null,
         imageId: null,
@@ -47,7 +47,7 @@ describe('sync engine push cycle', () => {
         ...category,
         cloudId: 1,
         payload: { nope: true },
-        eventId: '00000000-0000-0000-0000-000000000010',
+        eventId: '00000000-0000-4000-8000-000000000010',
       },
       category,
     ]);
@@ -82,13 +82,13 @@ describe('sync engine push cycle', () => {
       reason: 'stock_received',
       notes: 'Opening stock',
     });
-    const saleId = '00000000-0000-0000-0000-000000000061';
+    const saleId = '00000000-0000-4000-8000-000000000061';
     transport.seed([
       parseRestoreEvent({
         cloudId: 1,
-        eventId: '00000000-0000-0000-0000-000000000062',
+        eventId: '00000000-0000-4000-8000-000000000062',
         storeId: TEST_STORE_ID,
-        deviceId: '00000000-0000-0000-0000-000000000063',
+        deviceId: '00000000-0000-4000-8000-000000000063',
         sequence: 1,
         entityType: 'sale',
         entityId: saleId,
@@ -97,7 +97,7 @@ describe('sync engine push cycle', () => {
         payload: {
           id: saleId,
           receiptNumber: 2_000_001,
-          completionKey: '00000000-0000-0000-0000-000000000064',
+          completionKey: '00000000-0000-4000-8000-000000000064',
           status: 'completed',
           subtotalCents: 200,
           taxCents: 0,
@@ -112,7 +112,7 @@ describe('sync engine push cycle', () => {
           tenderType: 'cash',
           items: [
             {
-              id: '00000000-0000-0000-0000-000000000065',
+              id: '00000000-0000-4000-8000-000000000065',
               productId: product.id,
               productName: product.name,
               secondaryName: null,
@@ -143,7 +143,7 @@ describe('sync engine push cycle', () => {
     const pulled = await new SyncEngine(db, transport).pullCycle();
     expect(pulled.error).toBeNull();
     const localSale = db.completeSale({
-      completionKey: '00000000-0000-0000-0000-000000000066',
+      completionKey: '00000000-0000-4000-8000-000000000066',
       lines: [{ productId: product.id, quantity: 1, barcodeUsed: null }],
       payment: { method: 'cash', cashReceivedCents: 200 },
     });
@@ -156,8 +156,8 @@ describe('sync engine push cycle', () => {
     const second = createDb();
     enableSync(first.db);
     enableSync(second.db);
-    const firstDeviceId = '00000000-0000-0000-0000-000000000071';
-    const secondDeviceId = '00000000-0000-0000-0000-000000000072';
+    const firstDeviceId = '00000000-0000-4000-8000-000000000071';
+    const secondDeviceId = '00000000-0000-4000-8000-000000000072';
     first.db.connection
       .prepare('UPDATE sync_settings SET device_id = ? WHERE singleton_id = 1')
       .run(firstDeviceId);
@@ -181,7 +181,7 @@ describe('sync engine push cycle', () => {
     expect(second.db.getCustomerBalance(populated.customerId)).toBe(0);
 
     second.db.completeSale({
-      completionKey: '00000000-0000-0000-0000-000000000073',
+      completionKey: '00000000-0000-4000-8000-000000000073',
       lines: [
         { productId: populated.productId, quantity: 1, barcodeUsed: null },
       ],
@@ -212,10 +212,10 @@ describe('sync engine push cycle', () => {
     enableSync(db);
     const local = db.createCategory({ name: 'Local' });
     const event = {
-      eventId: '00000000-0000-0000-0000-000000000021',
+      eventId: '00000000-0000-4000-8000-000000000021',
       cloudId: 1,
       storeId: TEST_STORE_ID,
-      deviceId: '00000000-0000-0000-0000-000000000099',
+      deviceId: '00000000-0000-4000-8000-000000000099',
       sequence: 1,
       entityType: 'category' as const,
       entityId: local.id,
@@ -249,15 +249,15 @@ describe('sync engine push cycle', () => {
   it('never clears a local kiosk revocation with a newer remote copy', () => {
     const { db, file } = createDb();
     enableSync(db);
-    const kioskId = '00000000-0000-0000-0000-000000000031';
+    const kioskId = '00000000-0000-4000-8000-000000000031';
     db.createKiosk(kioskId, 'Front kiosk', 'local-token', 'local-pin');
     db.revokeKiosk(kioskId);
     const outboxBefore = db.pendingSyncEventCount();
     const event = parseRestoreEvent({
       cloudId: 1,
-      eventId: '00000000-0000-0000-0000-000000000032',
+      eventId: '00000000-0000-4000-8000-000000000032',
       storeId: TEST_STORE_ID,
-      deviceId: '00000000-0000-0000-0000-000000000099',
+      deviceId: '00000000-0000-4000-8000-000000000099',
       sequence: 1,
       entityType: 'kiosk',
       entityId: kioskId,
@@ -282,13 +282,13 @@ describe('sync engine push cycle', () => {
   it('always applies a remote kiosk revocation, even with an older timestamp', () => {
     const { db, file } = createDb();
     enableSync(db);
-    const kioskId = '00000000-0000-0000-0000-000000000041';
+    const kioskId = '00000000-0000-4000-8000-000000000041';
     db.createKiosk(kioskId, 'Front kiosk', 'local-token', 'local-pin');
     const event = parseRestoreEvent({
       cloudId: 1,
-      eventId: '00000000-0000-0000-0000-000000000042',
+      eventId: '00000000-0000-4000-8000-000000000042',
       storeId: TEST_STORE_ID,
-      deviceId: '00000000-0000-0000-0000-000000000099',
+      deviceId: '00000000-0000-4000-8000-000000000099',
       sequence: 1,
       entityType: 'kiosk',
       entityId: kioskId,

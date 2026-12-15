@@ -25,7 +25,7 @@
     "@shul-store/sync": "0.1.0",
     "@stripe/stripe-js": "9.9.0",
     "electron-updater": "6.8.9",
-    "nodemailer": "10.0.13",
+    "nodemailer": "10.6.7",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "serialport": "^13.0.0"

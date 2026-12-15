@@ -112,7 +112,7 @@ const dailyReportSchema = z.object({
     z.object({
       productId: z.string(),
       productName: z.string(),
-      quantity: z.number().safe().nonnegative(),
+      quantity: z.number().nonnegative(),
       totalCents: z.number().int().safe(),
       soldBy: z.enum(['each', 'weight']).optional(),
       unit: z.enum(['lb', 'oz', 'kg']).nullable().optional(),

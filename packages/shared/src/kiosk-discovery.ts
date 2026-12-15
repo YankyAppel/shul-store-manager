@@ -8,7 +8,7 @@ export const kioskDiscoveryBeaconSchema = z
   .object({
     protocolVersion: z.literal(KIOSK_DISCOVERY_PROTOCOL_VERSION),
     storeName: z.string().trim().min(1).max(200),
-    host: z.string().ip({ version: 'v4' }),
+    host: z.ipv4(),
     httpPort: z.number().int().min(1).max(65535),
   })
   .strict();

@@ -340,7 +340,7 @@ describe('CloudAccountManager', () => {
     });
     database.connection
       .prepare('UPDATE sync_settings SET store_id = ? WHERE singleton_id = 1')
-      .run('00000000-0000-0000-0000-000000000001');
+      .run('00000000-0000-4000-8000-000000000001');
     database.createCategory({ name: 'Legacy cloud sync' });
     const manager = new CloudAccountManager(file, secretStore, async () => {
       throw new Error('offline');
