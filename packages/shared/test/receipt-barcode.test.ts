@@ -22,7 +22,7 @@ const settings = storeSettingsSchema.parse({
 });
 
 const sale: Sale = {
-  id: '00000000-0000-0000-0000-000000000001',
+  id: '00000000-0000-4000-8000-000000000001',
   receiptNumber: 45,
   status: 'completed',
   subtotalCents: 100,
@@ -34,8 +34,8 @@ const sale: Sale = {
   kioskId: null,
   items: [
     {
-      id: '00000000-0000-0000-0000-000000000002',
-      productId: '00000000-0000-0000-0000-000000000003',
+      id: '00000000-0000-4000-8000-000000000002',
+      productId: '00000000-0000-4000-8000-000000000003',
       productName: 'Siddur',
       secondaryName: null,
       barcodeUsed: null,
@@ -60,8 +60,8 @@ const sale: Sale = {
 };
 
 const refund: Refund = {
-  id: '00000000-0000-0000-0000-000000000004',
-  operationId: '00000000-0000-0000-0000-000000000005',
+  id: '00000000-0000-4000-8000-000000000004',
+  operationId: '00000000-0000-4000-8000-000000000005',
   receiptNumber: 45,
   saleId: sale.id,
   method: 'cash',
@@ -76,7 +76,7 @@ const refund: Refund = {
   createdAt: '2026-01-01T12:05:00.000Z',
   items: [
     {
-      id: '00000000-0000-0000-0000-000000000006',
+      id: '00000000-0000-4000-8000-000000000006',
       saleItemId: sale.items[0]!.id,
       productId: sale.items[0]!.productId,
       productName: 'Siddur',
@@ -90,10 +90,10 @@ const refund: Refund = {
 };
 
 const payment: AccountPayment = {
-  id: '00000000-0000-0000-0000-000000000007',
-  operationId: '00000000-0000-0000-0000-000000000008',
+  id: '00000000-0000-4000-8000-000000000007',
+  operationId: '00000000-0000-4000-8000-000000000008',
   receiptNumber: 45,
-  customerId: '00000000-0000-0000-0000-000000000009',
+  customerId: '00000000-0000-4000-8000-000000000009',
   customerName: 'Leah Cohen',
   accountNumber: 'A-45',
   amountCents: 500,

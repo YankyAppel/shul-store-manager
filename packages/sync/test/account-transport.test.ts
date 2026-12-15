@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { AccountSupabaseTransport } from '../src/index.js';
 
-const STORE_ID = '00000000-0000-0000-0000-000000000001';
-const DEVICE_ID = '00000000-0000-0000-0000-000000000002';
+const STORE_ID = '00000000-0000-4000-8000-000000000001';
+const DEVICE_ID = '00000000-0000-4000-8000-000000000002';
 
 describe('account Supabase transport', () => {
   it('refreshes the access token once after a 401', async () => {
