@@ -19,7 +19,6 @@ export type WeightUnit = z.infer<typeof weightUnitSchema>;
  * items like 2.35 lb stay exact under integer-cent math. */
 export const quantitySchema = z
   .number()
-  .safe()
   .positive()
   .max(10000)
   .refine(

@@ -39,7 +39,7 @@ export interface ProcessorStorage {
 export interface PaymentProcessor<TConfig> {
   id: string;
   displayName: string;
-  configSchema: z.ZodType<TConfig, z.ZodTypeDef, any>;
+  configSchema: z.ZodType<TConfig>;
   createCharge(
     request: ChargeRequest,
     config: TConfig,
