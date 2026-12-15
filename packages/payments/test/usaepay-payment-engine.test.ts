@@ -188,6 +188,28 @@ describe('USAePay Payment Engine processor', () => {
     });
   });
 
+  it('sends custom_flow to skip amount confirmation when disabled', async () => {
+    const fake = fakeFetch([
+      response({ key: 'pr_flow' }),
+      response({
+        complete: true,
+        status: 'transaction complete',
+        transaction: transaction(),
+      }),
+    ]);
+    await createUsaepayPaymentEngineProcessor(
+      fake.fetchImpl,
+      async () => undefined,
+    ).createCharge(
+      { chargeReference: 'charge-flow', amountCents: 100 },
+      { ...config, confirmAmount: false },
+      storage().result,
+    );
+    expect(JSON.parse(String(fake.calls[0]?.init?.body))).toMatchObject({
+      custom_flow: 'payment,result',
+    });
+  });
+
   it('does not post when a pending marker already exists', async () => {
     const fake = fakeFetch([]);
     const store = storage();
