@@ -53,6 +53,7 @@ export function SettingsScreen() {
   const [usaepayTimeout, setUsaepayTimeout] = useState('180');
   const [usaepayPromptTip, setUsaepayPromptTip] = useState(false);
   const [usaepayManualKey, setUsaepayManualKey] = useState(false);
+  const [usaepayConfirmAmount, setUsaepayConfirmAmount] = useState(true);
   const [usaepayPairingCode, setUsaepayPairingCode] = useState('');
   const [processorMode, setProcessorMode] = useState<'test' | 'live'>('test');
   const [processorMessage, setProcessorMessage] = useState('');
@@ -195,6 +196,7 @@ export function SettingsScreen() {
                 paymentTimeoutSeconds: timeoutSeconds,
                 promptTip: usaepayPromptTip,
                 manualKey: usaepayManualKey,
+                confirmAmount: usaepayConfirmAmount,
                 endpointKey: 'v2',
               })
             : JSON.stringify({
@@ -1197,6 +1199,16 @@ export function SettingsScreen() {
                       }
                     />
                     Allow manual card entry on the terminal
+                  </label>
+                  <label className="toggle">
+                    <input
+                      type="checkbox"
+                      checked={usaepayConfirmAmount}
+                      onChange={(event) =>
+                        setUsaepayConfirmAmount(event.target.checked)
+                      }
+                    />
+                    Ask customer to confirm amount on the terminal
                   </label>
                   <button
                     type="button"

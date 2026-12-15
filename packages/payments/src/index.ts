@@ -676,6 +676,7 @@ export const usaepayPaymentEngineConfigSchema = z.object({
   paymentTimeoutSeconds: z.number().int().min(30).max(600).default(180),
   promptTip: z.boolean().default(false),
   manualKey: z.boolean().default(false),
+  confirmAmount: z.boolean().default(true),
   endpointKey: z.string().trim().min(1).default('v2'),
 });
 export type UsaepayPaymentEngineConfig = z.infer<
@@ -936,6 +937,9 @@ export function createUsaepayPaymentEngineProcessor(
               software: USAEPAY_SOFTWARE,
               ...(config.promptTip ? { prompt_tip: true } : {}),
               ...(config.manualKey ? { manual_key: true } : {}),
+              ...(config.confirmAmount
+                ? {}
+                : { custom_flow: 'payment,result' }),
             }),
           },
         );
