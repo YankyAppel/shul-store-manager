@@ -308,6 +308,31 @@ describe('USAePay Payment Engine processor', () => {
     expect(missing.calls).toHaveLength(1);
   });
 
+  it('errors on rejected requests but keeps unreadable responses pending', async () => {
+    const rejected = fakeFetch([response({ error: 'bad' }, false)]);
+    const rejectedResult = await createUsaepayPaymentEngineProcessor(
+      rejected.fetchImpl,
+      async () => undefined,
+    ).createCharge(
+      { chargeReference: 'charge-6a', amountCents: 100 },
+      config,
+      storage().result,
+    );
+    expect(rejectedResult.status).toBe('error');
+
+    const unreadable = fakeFetch([new Response('not json', { status: 200 })]);
+    const unreadableResult = await createUsaepayPaymentEngineProcessor(
+      unreadable.fetchImpl,
+      async () => undefined,
+    ).createCharge(
+      { chargeReference: 'charge-6b', amountCents: 100 },
+      config,
+      storage().result,
+    );
+    expect(unreadableResult.status).toBe('pending');
+    expect(unreadable.calls).toHaveLength(1);
+  });
+
   it('polls once for recovery and keeps an unknown result pending', async () => {
     const fake = fakeFetch([
       response({

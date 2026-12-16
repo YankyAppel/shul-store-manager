@@ -965,6 +965,15 @@ export function createUsaepayPaymentEngineProcessor(
             }),
           },
         );
+        if (!response.ok) {
+          const result: UsaepayStoredResult = {
+            status: 'error',
+            errorMessage:
+              'USAePay rejected the payment request. No charge was sent to the terminal.',
+          };
+          await storage.set(request.chargeReference, result);
+          return publicUsaepayResult(result);
+        }
         body = await usaepayJson(response);
       } catch {
         const result = usaepayPending(
@@ -975,18 +984,9 @@ export function createUsaepayPaymentEngineProcessor(
       }
       const requestKey = body?.key;
       if (typeof requestKey !== 'string' || !requestKey.trim()) {
-        // A non-OK/unparseable response means the payrequest never
-        // registered — nothing was sent to the terminal, so this is a
-        // definite error (safe to retry), not a lost-response pending.
-        if (body === null) {
-          const result: UsaepayStoredResult = {
-            status: 'error',
-            errorMessage:
-              'USAePay rejected the payment request. No charge was sent to the terminal.',
-          };
-          await storage.set(request.chargeReference, result);
-          return publicUsaepayResult(result);
-        }
+        // An OK response without a parseable request key may still have
+        // registered — treat it as pending/needs-attention, never a
+        // retryable error, so the card is not charged twice.
         const result = usaepayPending(
           'USAePay did not return a payment request key. The payment needs attention.',
         );
