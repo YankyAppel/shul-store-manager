@@ -101,8 +101,26 @@ const api = {
       },
     });
   },
-  charge: () => Promise.resolve({ ok: true }),
-  benefitCharge: () => Promise.resolve({ ok: true }),
+  charge: (lines: { quantity: number }[]) =>
+    Promise.resolve({
+      ok: true,
+      outcome: {
+        status: 'approved',
+        chargeReference: 'demo-charge',
+        totalCents: 0,
+        receiptNumber: 'DEMO-0001',
+      },
+    }),
+  benefitCharge: (lines: { quantity: number }[]) =>
+    Promise.resolve({
+      ok: true,
+      outcome: {
+        status: 'approved',
+        chargeReference: 'demo-benefit',
+        totalCents: 0,
+        receiptNumber: 'DEMO-0002',
+      },
+    }),
   scaleGetStatus: () =>
     Promise.resolve({ mode: 'simulated', connected: true, error: null }),
   scaleReadWeight: () =>

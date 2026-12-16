@@ -81,6 +81,10 @@ export function SettingsScreen() {
     null,
   );
   const [checkingForUpdates, setCheckingForUpdates] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const [contactText, setContactText] = useState<string | null>(null);
+  const [taxRateText, setTaxRateText] = useState<string | null>(null);
+  const [creditLimitText, setCreditLimitText] = useState<string | null>(null);
 
   useEffect(() => {
     void Promise.all([
@@ -140,12 +144,42 @@ export function SettingsScreen() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    await window.storeApi.settings.update(settings!);
-    setDeviceSettings(
-      await window.storeApi.settings.updateDevice(deviceSettings!),
-    );
-    setSaved(true);
-    setTimeout(() => setSaved(false), 3000);
+    setSaveError('');
+    try {
+      const contactLines = (contactText ?? settings!.contactLines.join('\n'))
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean);
+      setSettings(
+        await window.storeApi.settings.update({
+          ...settings!,
+          contactLines,
+        }),
+      );
+      // deviceSettings may be stale for fields owned by other screens
+      // (idle lock, staff mode, dismissed explains) — merge this screen's
+      // fields onto a fresh copy instead of overwriting the whole object.
+      const latestDevice = await window.storeApi.settings.getDevice();
+      setDeviceSettings(
+        await window.storeApi.settings.updateDevice({
+          ...latestDevice,
+          updateFeedUrl: deviceSettings!.updateFeedUrl,
+          automaticUpdatesEnabled: deviceSettings!.automaticUpdatesEnabled,
+          scaleMode: deviceSettings!.scaleMode,
+          scalePort: deviceSettings!.scalePort,
+          scaleUnit: deviceSettings!.scaleUnit,
+          weighBarcodeMode: deviceSettings!.weighBarcodeMode,
+          cashDrawerMode: deviceSettings!.cashDrawerMode,
+          cashDrawerPort: deviceSettings!.cashDrawerPort,
+          eslMode: deviceSettings!.eslMode,
+          eslBaseUrl: deviceSettings!.eslBaseUrl,
+        }),
+      );
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3000);
+    } catch (error) {
+      setSaveError(messageFrom(error));
+    }
   }
 
   async function saveProcessorConfig() {
@@ -392,16 +426,8 @@ export function SettingsScreen() {
               Receipt contact/address lines <em>One per line</em>
               <textarea
                 rows={4}
-                value={settings.contactLines.join('\n')}
-                onChange={(e) =>
-                  setSettings({
-                    ...settings,
-                    contactLines: e.target.value
-                      .split('\n')
-                      .map((line) => line.trim())
-                      .filter(Boolean),
-                  })
-                }
+                value={contactText ?? settings.contactLines.join('\n')}
+                onChange={(e) => setContactText(e.target.value)}
               />
             </label>
           </>
@@ -412,12 +438,7 @@ export function SettingsScreen() {
             <div className="form-grid">
               <label>
                 Currency
-                <div className="detected-value">
-                  Detected: USD{' '}
-                  <button type="button" onClick={() => undefined}>
-                    (change)
-                  </button>
-                </div>
+                <div className="detected-value">Detected: USD</div>
                 <select value="USD" disabled aria-label="Currency">
                   <option>USD</option>
                 </select>
@@ -436,13 +457,20 @@ export function SettingsScreen() {
                   min="0"
                   max="100"
                   step="0.01"
-                  value={(settings.taxRateBps / 100).toFixed(2)}
-                  onChange={(e) =>
-                    setSettings({
-                      ...settings,
-                      taxRateBps: Math.round(Number(e.target.value) * 100),
-                    })
-                  }
+                  value={taxRateText ?? (settings.taxRateBps / 100).toFixed(2)}
+                  onChange={(e) => {
+                    setTaxRateText(e.target.value);
+                    const parsed = Number(e.target.value);
+                    if (
+                      e.target.value !== '' &&
+                      Number.isFinite(parsed) &&
+                      parsed >= 0
+                    )
+                      setSettings({
+                        ...settings,
+                        taxRateBps: Math.round(parsed * 100),
+                      });
+                  }}
                 />
               </label>
             </div>
@@ -523,15 +551,23 @@ export function SettingsScreen() {
                   type="number"
                   min="0"
                   step="0.01"
-                  value={(settings.defaultCreditLimitCents / 100).toFixed(2)}
-                  onChange={(e) =>
-                    setSettings({
-                      ...settings,
-                      defaultCreditLimitCents: Math.round(
-                        Number(e.target.value) * 100,
-                      ),
-                    })
+                  value={
+                    creditLimitText ??
+                    (settings.defaultCreditLimitCents / 100).toFixed(2)
                   }
+                  onChange={(e) => {
+                    setCreditLimitText(e.target.value);
+                    const parsed = Number(e.target.value);
+                    if (
+                      e.target.value !== '' &&
+                      Number.isFinite(parsed) &&
+                      parsed >= 0
+                    )
+                      setSettings({
+                        ...settings,
+                        defaultCreditLimitCents: Math.round(parsed * 100),
+                      });
+                  }}
                 />
               </label>
               <label>
@@ -608,9 +644,6 @@ export function SettingsScreen() {
                         ?.displayName ||
                         printers.find((printer) => printer.isDefault)
                           ?.name}{' '}
-                      <button type="button" onClick={() => undefined}>
-                        (change)
-                      </button>
                     </div>
                   )}
                 <select
@@ -1067,6 +1100,7 @@ export function SettingsScreen() {
                 Settings saved locally.
               </span>
             )}
+            {saveError && <div className="alert">{saveError}</div>}
           </div>
         )}
       </form>

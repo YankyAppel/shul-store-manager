@@ -269,8 +269,16 @@ export function CheckoutScreen({
       setShowSuspended(false);
       await refreshSuspended();
       if (parked.customerId) {
-        const customer = await window.storeApi.customers.get(parked.customerId);
-        setSelectedCustomer(customer);
+        // The customer may have been deleted while the sale was parked —
+        // restore the cart without them rather than failing the resume.
+        try {
+          const customer = await window.storeApi.customers.get(
+            parked.customerId,
+          );
+          setSelectedCustomer(customer);
+        } catch {
+          setSelectedCustomer(null);
+        }
       }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Resume failed');
@@ -583,17 +591,20 @@ export function CheckoutScreen({
       } else if (result.status === 'declined') {
         setChargeStatus('declined');
         setChargeError(result.declineReason || 'Card declined');
+        completionKey.current = crypto.randomUUID();
       } else if (result.status === 'error') {
         setChargeStatus('error');
         setChargeError(
           result.errorMessage || 'An error occurred during payment',
         );
+        completionKey.current = crypto.randomUUID();
       } else if (result.status === 'unknown') {
         setChargeStatus('pending');
       }
     } catch (e: unknown) {
       setChargeStatus('error');
       setChargeError(e instanceof Error ? e.message : 'Payment failed');
+      completionKey.current = crypto.randomUUID();
     } finally {
       isChargingRef.current = false;
     }
@@ -619,11 +630,13 @@ export function CheckoutScreen({
       } else if (result.status === 'declined') {
         setChargeStatus('declined');
         setChargeError(result.declineReason || 'Card declined');
+        completionKey.current = crypto.randomUUID();
       } else if (result.status === 'error') {
         setChargeStatus('error');
         setChargeError(
           result.errorMessage || 'An error occurred during payment',
         );
+        completionKey.current = crypto.randomUUID();
       }
     } catch (e: unknown) {
       setChargeStatus('error');
@@ -718,71 +731,86 @@ export function CheckoutScreen({
           {cart.length === 0 ? (
             <div className="empty">Scan a barcode or search to begin.</div>
           ) : (
-            cart.map((line, index) => (
-              <div
-                className="cart-line"
-                key={`${line.product.id}-${line.barcodeUsed}`}
-              >
-                <div>
-                  <b>{line.product.name}</b>{' '}
-                  {line.product.salePriceCents !== null &&
-                    line.product.salePriceCents !== undefined && (
-                      <span
-                        style={{
-                          background: '#b45309',
-                          color: '#fff',
-                          borderRadius: 4,
-                          padding: '0 5px',
-                          fontSize: 11,
-                          fontWeight: 700,
-                        }}
-                      >
-                        {line.product.saleLabel ?? 'SALE'}
-                      </span>
-                    )}
-                  <small>
-                    {line.priceOverrideCents !== undefined
-                      ? `${money(line.priceOverrideCents)} weigh label`
-                      : line.product.soldBy === 'weight'
-                        ? `${money(lineUnitCents(line))}/${line.product.unit ?? 'lb'}`
-                        : `${money(lineUnitCents(line))} each`}{' '}
-                    ·{' '}
-                    {line.product.soldBy === 'weight'
-                      ? `${(line.product.stockQuantity / 1000).toFixed(3)} ${line.product.unit ?? 'lb'} available`
-                      : `${line.product.stockQuantity} available`}
-                  </small>
-                </div>
-                {line.product.soldBy === 'weight' ? (
-                  <div className="stepper">
-                    <b>
-                      {line.quantity.toFixed(3)} {line.product.unit ?? 'lb'}
-                    </b>
-                    <button
-                      onClick={() =>
-                        setWeighTarget({
-                          product: line.product,
-                          barcodeUsed: line.barcodeUsed,
-                        })
-                      }
-                    >
-                      Reweigh
-                    </button>
-                  </div>
-                ) : (
-                  <div className="stepper">
-                    <button onClick={() => quantity(index, -1)}>−</button>
-                    <b>{line.quantity}</b>
-                    <button onClick={() => quantity(index, 1)}>+</button>
-                  </div>
-                )}
-                <strong>{money(lineTotalCents(line))}</strong>
-                <button
-                  onClick={() => setCart(cart.filter((_, i) => i !== index))}
+            cart.map((line, index) => {
+              const lineInsufficient =
+                line.product.soldBy === 'weight'
+                  ? line.quantity * 1000 > line.product.stockQuantity
+                  : line.quantity > line.product.stockQuantity;
+              return (
+                <div
+                  className="cart-line"
+                  key={`${line.product.id}-${line.barcodeUsed}`}
+                  style={
+                    lineInsufficient
+                      ? {
+                          outline: '2px solid #b91c1c',
+                          outlineOffset: -2,
+                          borderRadius: 6,
+                        }
+                      : undefined
+                  }
                 >
-                  ×
-                </button>
-              </div>
-            ))
+                  <div>
+                    <b>{line.product.name}</b>{' '}
+                    {line.product.salePriceCents !== null &&
+                      line.product.salePriceCents !== undefined && (
+                        <span
+                          style={{
+                            background: '#b45309',
+                            color: '#fff',
+                            borderRadius: 4,
+                            padding: '0 5px',
+                            fontSize: 11,
+                            fontWeight: 700,
+                          }}
+                        >
+                          {line.product.saleLabel ?? 'SALE'}
+                        </span>
+                      )}
+                    <small>
+                      {line.priceOverrideCents !== undefined
+                        ? `${money(line.priceOverrideCents)} weigh label`
+                        : line.product.soldBy === 'weight'
+                          ? `${money(lineUnitCents(line))}/${line.product.unit ?? 'lb'}`
+                          : `${money(lineUnitCents(line))} each`}{' '}
+                      ·{' '}
+                      {line.product.soldBy === 'weight'
+                        ? `${(line.product.stockQuantity / 1000).toFixed(3)} ${line.product.unit ?? 'lb'} available`
+                        : `${line.product.stockQuantity} available`}
+                    </small>
+                  </div>
+                  {line.product.soldBy === 'weight' ? (
+                    <div className="stepper">
+                      <b>
+                        {line.quantity.toFixed(3)} {line.product.unit ?? 'lb'}
+                      </b>
+                      <button
+                        onClick={() =>
+                          setWeighTarget({
+                            product: line.product,
+                            barcodeUsed: line.barcodeUsed,
+                          })
+                        }
+                      >
+                        Reweigh
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="stepper">
+                      <button onClick={() => quantity(index, -1)}>−</button>
+                      <b>{line.quantity}</b>
+                      <button onClick={() => quantity(index, 1)}>+</button>
+                    </div>
+                  )}
+                  <strong>{money(lineTotalCents(line))}</strong>
+                  <button
+                    onClick={() => setCart(cart.filter((_, i) => i !== index))}
+                  >
+                    ×
+                  </button>
+                </div>
+              );
+            })
           )}
         </div>
       </section>
@@ -802,6 +830,13 @@ export function CheckoutScreen({
             >
               {showQuickKeys ? 'Hide keys' : `Keys (${quickKeys.length})`}
             </button>
+            <input
+              value={parkLabel}
+              onChange={(e) => setParkLabel(e.target.value)}
+              placeholder="Label (optional)"
+              aria-label="Parked sale label"
+              style={{ width: 110 }}
+            />
             <button
               disabled={!cart.length}
               onClick={() => void parkCurrentSale()}

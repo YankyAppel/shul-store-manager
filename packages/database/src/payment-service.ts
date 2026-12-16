@@ -365,7 +365,17 @@ export class PaymentService {
           'barcode-mismatch',
           'Barcode does not belong to the selected product.',
         );
-      demand.set(product.id, (demand.get(product.id) ?? 0) + line.quantity);
+      if (product.soldBy !== 'weight' && !Number.isSafeInteger(line.quantity))
+        throw new PaymentError(
+          'invalid-request',
+          `${product.name} is sold per unit; quantity must be a whole number.`,
+        );
+      // Weighted stock is tracked in milli-units, matching completeSale.
+      const demandQty =
+        product.soldBy === 'weight'
+          ? Math.round(line.quantity * 1000)
+          : line.quantity;
+      demand.set(product.id, (demand.get(product.id) ?? 0) + demandQty);
       return {
         product:
           line.priceOverrideCents !== null &&
@@ -456,9 +466,12 @@ export class PaymentService {
       if (
         typeof line.productId !== 'string' ||
         !uuidPattern.test(line.productId) ||
-        !Number.isSafeInteger(line.quantity) ||
-        line.quantity < 1 ||
+        typeof line.quantity !== 'number' ||
+        !Number.isFinite(line.quantity) ||
+        line.quantity <= 0 ||
         line.quantity > 10000 ||
+        Math.abs(line.quantity * 1000 - Math.round(line.quantity * 1000)) >=
+          1e-6 ||
         (line.barcodeUsed !== undefined &&
           line.barcodeUsed !== null &&
           typeof line.barcodeUsed !== 'string')

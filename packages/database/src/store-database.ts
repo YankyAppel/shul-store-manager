@@ -2356,6 +2356,17 @@ export class StoreDatabase {
       .run(id, name, tokenHash, pinHash, now(), now());
     this.enqueueEntity('kiosk', id);
   }
+
+  /** Cloud-signed-in kiosks use their sync device id as the kiosk identity;
+   * ensure a matching row exists locally so sales/payment FK checks pass.
+   * Not enqueued for sync — the row is a local device record only. */
+  ensureLocalKiosk(id: string, name: string): void {
+    this.connection
+      .prepare(
+        'INSERT OR IGNORE INTO kiosks (id,name,token_hash,admin_pin_hash,created_at,updated_at) VALUES (?,?,?,?,?,?)',
+      )
+      .run(id, name || 'Kiosk', '', '', now(), now());
+  }
   getKioskAdminPinHash(id: string): string | null {
     const row = this.connection
       .prepare('SELECT admin_pin_hash FROM kiosks WHERE id=?')

@@ -28,6 +28,34 @@ function centsFromInput(value: string): number {
   }
 }
 
+function centsFieldOk(value: string): boolean {
+  try {
+    parseUsdToCents(value || '0');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function tenderLabel(tender: string): string {
+  switch (tender) {
+    case 'cash':
+      return 'Cash';
+    case 'external_terminal':
+      return 'External terminal';
+    case 'integrated_card':
+      return 'Card';
+    case 'snap_ebt':
+      return 'SNAP/EBT';
+    case 'wic':
+      return 'WIC';
+    case 'account':
+      return 'Charged to Account';
+    default:
+      return tender;
+  }
+}
+
 function cashPayments(report: DailyReport): number {
   return report.accountPayments
     .filter((payment) => payment.method === 'cash')
@@ -236,6 +264,12 @@ export function ReportsScreen() {
   const close = closes.find((item) => item.businessDate === businessDate);
 
   async function closeDay() {
+    if (!centsFieldOk(openingFloat) || !centsFieldOk(countedCash)) {
+      setError(
+        'Enter valid dollar amounts (e.g. 150.00) before closing the day.',
+      );
+      return;
+    }
     setBusy(true);
     setError('');
     setMessage('');
@@ -367,7 +401,8 @@ export function ReportsScreen() {
           <h2>Tenders</h2>
           {displayReport.tenders.map((item) => (
             <p key={item.tender}>
-              {item.tender}: {formatMoney(item.totalCents)} ({item.saleCount})
+              {tenderLabel(item.tender)}: {formatMoney(item.totalCents)} (
+              {item.saleCount})
             </p>
           ))}
         </section>
@@ -525,12 +560,19 @@ function CashDrawerCard({
   const refresh = useCallback(() => {
     window.storeApi.cashDrawer
       .list()
-      .then((all) =>
+      .then((all) => {
+        // createdAt is UTC — compare against the local business-day bounds,
+        // not the ISO date prefix.
+        const start = new Date(`${businessDate}T00:00:00`);
+        const end = new Date(`${businessDate}T23:59:59.999`);
         setMovements(
-          all.filter((m) => m.createdAt.slice(0, 10) === businessDate),
-        ),
-      )
-      .catch(() => {});
+          all.filter((m) => {
+            const at = new Date(m.createdAt);
+            return at >= start && at <= end;
+          }),
+        );
+      })
+      .catch((reason: unknown) => setError(messageFrom(reason)));
   }, [businessDate]);
 
   useEffect(() => {
@@ -625,12 +667,16 @@ function CashDrawerCard({
 function ExpiringStockCard() {
   const [withinDays, setWithinDays] = useState(14);
   const [batches, setBatches] = useState<ExpiringBatch[]>([]);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     window.storeApi.reports
       .expiringStock(withinDays)
-      .then(setBatches)
-      .catch(() => {});
+      .then((next) => {
+        setBatches(next);
+        setError('');
+      })
+      .catch((reason: unknown) => setError(messageFrom(reason)));
   }, [withinDays]);
 
   return (
@@ -648,6 +694,7 @@ function ExpiringStockCard() {
           <option value={60}>60 days</option>
         </select>
       </label>
+      {error && <div className="alert">{error}</div>}
       {batches.length === 0 ? (
         <p>No batches expiring in this window.</p>
       ) : (

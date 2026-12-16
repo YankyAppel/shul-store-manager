@@ -43,6 +43,7 @@ export function StaffSection() {
       await window.storeApi.staff.create({ name, role, pin, permissions });
       setName('');
       setPin('');
+      setError('');
       await refresh();
     } catch (reason) {
       setError(
@@ -73,6 +74,7 @@ export function StaffSection() {
         permissions: account.permissions,
       });
       setEditingNameId(null);
+      setError('');
       await refresh();
     } catch (reason) {
       setError(
@@ -112,6 +114,7 @@ export function StaffSection() {
         active: account.active,
         permissions: next,
       });
+      setError('');
       await refresh();
     } catch (reason) {
       setError(
@@ -129,6 +132,7 @@ export function StaffSection() {
         active: !account.active,
         permissions: account.permissions,
       });
+      setError('');
       await refresh();
     } catch (reason) {
       setError(

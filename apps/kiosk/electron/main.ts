@@ -716,6 +716,7 @@ function localCatalog(): ReturnType<typeof kioskCatalogResponseSchema.parse> {
       name: product.name,
       secondaryName: product.secondaryName,
       priceCents: product.sellingPriceCents,
+      salePriceCents: product.salePriceCents ?? null,
       barcodes: product.barcodes.map((barcode) => barcode.value),
       soldBy: product.soldBy,
       unit: product.unit,
@@ -851,6 +852,7 @@ async function finishCloudSignIn(
   if (!localDatabase) throw new Error('The kiosk database is not ready.');
   localDatabase.setCloudStoreId(storeId);
   const deviceId = localDatabase.ensureDeviceId();
+  localDatabase.ensureLocalKiosk(deviceId, state.kioskName || 'Kiosk');
   state.kioskId = deviceId;
   cloudTransport = new AccountSupabaseTransport({
     supabaseUrl: config.supabaseUrl,
@@ -1165,23 +1167,25 @@ async function priceCart(lines: KioskCartLine[]): Promise<KioskPriceResult> {
         (candidate) => candidate.id === line.productId,
       )!;
       const localProduct = localDatabase!.getProduct(line.productId);
-      const subtotalCents = product.priceCents * line.quantity;
+      const unitPriceCents = product.salePriceCents ?? product.priceCents;
+      const displayed = Math.round(unitPriceCents * line.quantity);
       const taxCents = localProduct.taxable
         ? settings.pricesIncludeTax
           ? Math.round(
-              (subtotalCents * settings.taxRateBps) /
-                (10000 + settings.taxRateBps),
+              (displayed * settings.taxRateBps) / (10000 + settings.taxRateBps),
             )
-          : Math.round((subtotalCents * settings.taxRateBps) / 10000)
+          : Math.round((displayed * settings.taxRateBps) / 10000)
         : 0;
       const totalCents = settings.pricesIncludeTax
-        ? subtotalCents
-        : subtotalCents + taxCents;
+        ? displayed
+        : displayed + taxCents;
       return {
         productId: line.productId,
         quantity: line.quantity,
-        unitPriceCents: product.priceCents,
-        subtotalCents,
+        unitPriceCents,
+        subtotalCents: settings.pricesIncludeTax
+          ? displayed - taxCents
+          : displayed,
         taxCents,
         totalCents,
         name: product.name,
@@ -1243,41 +1247,68 @@ async function benefitCharge(
       code: resolved.result.code,
       message: resolved.result.message,
     };
-  if (!localDatabase)
-    return {
-      ok: false,
-      code: 'error',
-      message: 'The kiosk database is not ready.',
-    };
-  try {
-    const sale = localDatabase.completeSale(
-      {
-        completionKey: randomUUID(),
-        lines: resolved.lines,
-        payment: {
-          method,
-          approved: true,
-          terminalReference: null,
+  if (cloudEngine && localDatabase) {
+    try {
+      const sale = localDatabase.completeSale(
+        {
+          completionKey: randomUUID(),
+          lines: resolved.lines,
+          payment: {
+            method,
+            approved: true,
+            terminalReference: null,
+          },
         },
-      },
-      undefined,
-      state.kioskId,
-    );
+        undefined,
+        state.kioskId,
+      );
+      const outcome = kioskChargeOutcomeSchema.parse({
+        status: 'approved',
+        chargeReference: randomUUID(),
+        totalCents: sale.totalCents,
+        receiptNumber: sale.receiptNumber,
+      });
+      return { ok: true, outcome };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Sale failed.';
+      return {
+        ok: false,
+        code: 'error',
+        message: message.includes('remainder')
+          ? 'Part of this sale is not benefit-eligible — please see the cashier.'
+          : message,
+      };
+    }
+  }
+  try {
+    const response = await request('/api/benefits', {
+      method: 'POST',
+      body: JSON.stringify({ method, lines: resolved.lines }),
+    });
+    if (!response.ok)
+      return {
+        ok: false,
+        code: 'error',
+        message: await responseError(response),
+      };
+    const body = (await response.json()) as {
+      totalCents: number;
+      receiptNumber?: string;
+    };
     const outcome = kioskChargeOutcomeSchema.parse({
       status: 'approved',
       chargeReference: randomUUID(),
-      totalCents: sale.totalCents,
-      receiptNumber: sale.receiptNumber,
+      totalCents: body.totalCents,
+      receiptNumber: body.receiptNumber,
     });
     return { ok: true, outcome };
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Sale failed.';
+    if (error instanceof RevokedError)
+      return { ok: false, code: 'revoked', message: error.message };
     return {
       ok: false,
-      code: 'error',
-      message: message.includes('remainder')
-        ? 'Part of this sale is not benefit-eligible — please see the cashier.'
-        : message,
+      code: 'manager-unreachable',
+      message: 'The manager cannot be reached.',
     };
   }
 }
@@ -1355,6 +1386,20 @@ async function charge(lines: KioskCartLine[]): Promise<KioskChargeResult> {
       });
       return { ok: true, outcome };
     } catch (error) {
+      // A deterministic failure (unpaired kiosk, invalid line, no stock)
+      // throws before a transaction row exists; recoverable errors leave a
+      // row for reconcile. Only clear the in-flight marker for the former —
+      // otherwise the kiosk is trapped on the recovery screen forever.
+      if (
+        state.inFlightCharge &&
+        !localDatabase.getPaymentTransaction(
+          state.inFlightCharge.chargeReference,
+        )
+      ) {
+        state.inFlightCharge = null;
+        await persist();
+        publish();
+      }
       return {
         ok: false,
         code: 'error',
@@ -1661,6 +1706,7 @@ app.whenReady().then(async () => {
     state.cloudSupabaseAnonKey
   ) {
     const deviceId = localDatabase.ensureDeviceId();
+    localDatabase.ensureLocalKiosk(deviceId, state.kioskName || 'Kiosk');
     state.kioskId = deviceId;
     cloudTransport = new AccountSupabaseTransport({
       supabaseUrl: state.cloudSupabaseUrl,

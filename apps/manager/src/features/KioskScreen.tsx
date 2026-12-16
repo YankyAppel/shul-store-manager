@@ -187,9 +187,7 @@ export function KioskScreen() {
               <ul>
                 {settings.addresses.map((address) => (
                   <li key={address}>
-                    <code>
-                      {formatKioskAddress(address, settings.port)} (change)
-                    </code>
+                    <code>{formatKioskAddress(address, settings.port)}</code>
                   </li>
                 ))}
               </ul>

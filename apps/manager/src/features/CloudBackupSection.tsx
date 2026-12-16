@@ -323,7 +323,7 @@ function SyncStatusDisplay({
         <div>
           <strong>Store ID:</strong>{' '}
           <span className="detected-value">
-            Detected: <code>{config.storeId}</code> (change)
+            Detected: <code>{config.storeId}</code>
           </span>
         </div>
       )}

@@ -62,21 +62,31 @@ export function VendorsScreen() {
   const selected = vendors.find((v) => v.id === selectedId) ?? null;
   if (selected)
     return (
-      <VendorDetail
-        vendor={selected}
-        onBack={() => {
-          setSelectedId(null);
-          void refresh();
-        }}
-        onEdit={() => setEditing(selected)}
-        editing={editing}
-        onEditClosed={() => setEditing(undefined)}
-        onEdited={async () => {
-          setEditing(undefined);
-          await refresh();
-        }}
-        setError={setError}
-      />
+      <div className="vendors-screen">
+        {error && (
+          <div className="alert">
+            <span>{error}</span>
+            <button type="button" onClick={() => setError('')}>
+              ×
+            </button>
+          </div>
+        )}
+        <VendorDetail
+          vendor={selected}
+          onBack={() => {
+            setSelectedId(null);
+            void refresh();
+          }}
+          onEdit={() => setEditing(selected)}
+          editing={editing}
+          onEditClosed={() => setEditing(undefined)}
+          onEdited={async () => {
+            setEditing(undefined);
+            await refresh();
+          }}
+          setError={setError}
+        />
+      </div>
     );
 
   return (
@@ -122,7 +132,12 @@ export function VendorsScreen() {
         </div>
       </section>
 
-      {visible.length === 0 ? (
+      {visible.length === 0 && search.trim() ? (
+        <div className="empty">
+          <b>No vendors match “{search.trim()}”</b>
+          <p>Check the spelling or add a new vendor.</p>
+        </div>
+      ) : visible.length === 0 ? (
         <div className="empty">
           <b>No vendors yet</b>
           <p>

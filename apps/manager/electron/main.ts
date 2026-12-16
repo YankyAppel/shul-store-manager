@@ -2238,9 +2238,18 @@ async function printHtmlDocument(
     },
   });
   try {
-    await printWindow.loadURL(
-      `data:text/html;charset=utf-8,${encodeURIComponent(html)}`,
+    // Large print jobs (hundreds of labels) exceed Chromium's ~2 MB URL
+    // limit, so the document is written to a temp file instead of a data: URL.
+    const htmlPath = path.join(
+      app.getPath('temp'),
+      `suma-print-${randomUUID()}.html`,
     );
+    await writeFile(htmlPath, html, 'utf8');
+    try {
+      await printWindow.loadFile(htmlPath);
+    } finally {
+      void unlink(htmlPath).catch(() => undefined);
+    }
 
     let fallbackReason: string | null = null;
     if (deviceName) {
@@ -2450,6 +2459,19 @@ async function chooseImage() {
   };
 }
 
+// One running Manager owns the database, sync engine, mail worker and kiosk
+// server; a second launch must focus the existing window instead of racing it.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+}
+app.on('second-instance', () => {
+  const existing = BrowserWindow.getAllWindows()[0];
+  if (existing) {
+    if (existing.isMinimized()) existing.restore();
+    existing.focus();
+  }
+});
+
 app.whenReady().then(async () => {
   const dataDirectory = app.getPath('userData');
   await mkdir(dataDirectory, { recursive: true });
@@ -2535,7 +2557,17 @@ app.whenReady().then(async () => {
   const kioskConfig = database.getKioskServerSettings();
   if (kioskConfig.enabled) {
     kioskServer = new KioskServer(database);
-    await kioskServer.start(kioskConfig.port);
+    try {
+      await kioskServer.start(kioskConfig.port);
+    } catch (error) {
+      // A busy port must not take the whole app down — the manager still
+      // opens; kiosks show 'manager unreachable' until the port frees.
+      console.error(
+        `Kiosk server could not start on port ${kioskConfig.port}`,
+        error,
+      );
+      kioskServer = null;
+    }
     kioskReconcileTimer = setInterval(
       () => void database.runStartupReconciliation(),
       600000,

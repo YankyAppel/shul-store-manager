@@ -68,17 +68,27 @@ export function CustomersScreen({
 
   if (selectedCustomerId && settings) {
     return (
-      <CustomerDetailsView
-        customerId={selectedCustomerId}
-        settings={settings}
-        onBack={() => {
-          setSelectedCustomerId(null);
-          onClearInitialCustomer?.();
-          void refresh();
-        }}
-        onViewSale={onViewSale}
-        setError={setError}
-      />
+      <div className="customers-screen">
+        {error && (
+          <div className="alert">
+            <span>{error}</span>
+            <button type="button" onClick={() => setError('')}>
+              ×
+            </button>
+          </div>
+        )}
+        <CustomerDetailsView
+          customerId={selectedCustomerId}
+          settings={settings}
+          onBack={() => {
+            setSelectedCustomerId(null);
+            onClearInitialCustomer?.();
+            void refresh();
+          }}
+          onViewSale={onViewSale}
+          setError={setError}
+        />
+      </div>
     );
   }
 
