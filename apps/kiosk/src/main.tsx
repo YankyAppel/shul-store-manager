@@ -1009,10 +1009,11 @@ function App() {
   }, [screen, cart]);
 
   useEffect(() => {
-    if (screen !== 'shopping' || cart.length === 0) {
+    if (cart.length === 0) {
       setQuote(undefined);
       return;
     }
+    if (screen !== 'shopping') return;
     void window.kioskApi.priceCart(cart).then((result) => {
       if (result.ok) {
         setQuote(result.quote);
@@ -1245,7 +1246,8 @@ function App() {
   if (screen === 'paying')
     return (
       <main className="center-screen">
-        <h1>Processing payment…</h1>
+        <h1>{quote ? `Total: ${money(quote.totalCents)}` : 'Processing payment…'}</h1>
+        <p>Tap, insert or swipe your card on the terminal now.</p>
         <p>Please wait. Do not remove your card until the terminal says so.</p>
       </main>
     );
