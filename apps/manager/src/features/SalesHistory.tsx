@@ -650,13 +650,11 @@ export function SalesHistory({
               </div>
             ) : (
               <div>
-                {tenderLabel(selected.payment.method)}
-                {'terminalReference' in selected.payment &&
-                selected.payment.terminalReference
+                {selected.benefitPayment
+                  ? `${tenderLabel(selected.benefitPayment.method)} + ${tenderLabel(selected.payment.method)}`
+                  : tenderLabel(selected.payment.method)}
+                {selected.payment.terminalReference
                   ? ` (Ref: ${selected.payment.terminalReference})`
-                  : ''}
-                {'remainder' in selected.payment && selected.payment.remainder
-                  ? ` · Remainder paid by ${selected.payment.remainder.method === 'cash' ? 'cash' : 'external terminal'}`
                   : ''}
               </div>
             )}
