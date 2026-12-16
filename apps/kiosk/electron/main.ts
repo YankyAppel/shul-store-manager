@@ -27,6 +27,7 @@ import {
   restoreFromCloud,
 } from '@shul-store/sync';
 import {
+  calculateCart,
   encodeScryptPinHash,
   KIOSK_DISCOVERY_PORT,
   parseKioskDiscoveryBeacon,
@@ -1162,46 +1163,39 @@ async function priceCart(lines: KioskCartLine[]): Promise<KioskPriceResult> {
   if (!resolved.ok) return resolved.result;
   if (cloudEngine && localDatabase && state.catalog) {
     const settings = localDatabase.getSettings();
-    const quoted = resolved.lines.map((line) => {
-      const product = state.catalog!.products.find(
-        (candidate) => candidate.id === line.productId,
-      )!;
-      const localProduct = localDatabase!.getProduct(line.productId);
-      const unitPriceCents = product.salePriceCents ?? product.priceCents;
-      const displayed = Math.round(unitPriceCents * line.quantity);
-      const taxCents = localProduct.taxable
-        ? settings.pricesIncludeTax
-          ? Math.round(
-              (displayed * settings.taxRateBps) / (10000 + settings.taxRateBps),
-            )
-          : Math.round((displayed * settings.taxRateBps) / 10000)
-        : 0;
-      const totalCents = settings.pricesIncludeTax
-        ? displayed
-        : displayed + taxCents;
-      return {
-        productId: line.productId,
-        quantity: line.quantity,
-        unitPriceCents,
-        subtotalCents: settings.pricesIncludeTax
-          ? displayed - taxCents
-          : displayed,
-        taxCents,
-        totalCents,
-        name: product.name,
-        secondaryName: product.secondaryName,
-      };
-    });
+    // Merge and price exactly like PaymentService.validate so the quoted
+    // total always matches the amount the card is actually charged.
+    const merged = new Map<string, { productId: string; quantity: number }>();
+    for (const line of resolved.lines) {
+      const key = `${line.productId}::${line.barcodeUsed ?? ''}`;
+      const existing = merged.get(key);
+      if (existing) existing.quantity += line.quantity;
+      else
+        merged.set(key, { productId: line.productId, quantity: line.quantity });
+    }
+    const mergedLines = [...merged.values()];
+    const products = mergedLines.map((line) => ({
+      product: localDatabase!.getProduct(line.productId),
+      quantity: line.quantity,
+    }));
+    const calculated = calculateCart(products, settings);
+    const quoted = calculated.lines.map((line, index) => ({
+      productId: line.productId,
+      quantity: line.quantity,
+      unitPriceCents: line.unitPriceCents,
+      subtotalCents: line.subtotalCents,
+      taxCents: line.taxCents,
+      totalCents: line.totalCents,
+      name: products[index]!.product.name,
+      secondaryName: products[index]!.product.secondaryName,
+    }));
     return {
       ok: true,
       quote: kioskPriceResponseSchema.parse({
         lines: quoted,
-        subtotalCents: quoted.reduce(
-          (sum, line) => sum + line.subtotalCents,
-          0,
-        ),
-        taxCents: quoted.reduce((sum, line) => sum + line.taxCents, 0),
-        totalCents: quoted.reduce((sum, line) => sum + line.totalCents, 0),
+        subtotalCents: calculated.subtotalCents,
+        taxCents: calculated.taxCents,
+        totalCents: calculated.totalCents,
       }),
     };
   }
@@ -1234,6 +1228,8 @@ async function priceCart(lines: KioskCartLine[]): Promise<KioskPriceResult> {
   }
 }
 
+let pendingBenefit: { signature: string; completionKey: string } | null = null;
+
 async function benefitCharge(
   lines: KioskCartLine[],
   method: 'snap_ebt' | 'wic',
@@ -1247,11 +1243,18 @@ async function benefitCharge(
       code: resolved.result.code,
       message: resolved.result.message,
     };
+  // Reuse one completion key per cart+method so a retry after a lost
+  // response replays the same sale instead of double-charging the benefit.
+  const signature = JSON.stringify({ method, lines: resolved.lines });
+  if (pendingBenefit?.signature !== signature) {
+    pendingBenefit = { signature, completionKey: randomUUID() };
+  }
+  const completionKey = pendingBenefit.completionKey;
   if (cloudEngine && localDatabase) {
     try {
       const sale = localDatabase.completeSale(
         {
-          completionKey: randomUUID(),
+          completionKey,
           lines: resolved.lines,
           payment: {
             method,
@@ -1268,6 +1271,7 @@ async function benefitCharge(
         totalCents: sale.totalCents,
         receiptNumber: sale.receiptNumber,
       });
+      pendingBenefit = null;
       return { ok: true, outcome };
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Sale failed.';
@@ -1283,7 +1287,7 @@ async function benefitCharge(
   try {
     const response = await request('/api/benefits', {
       method: 'POST',
-      body: JSON.stringify({ method, lines: resolved.lines }),
+      body: JSON.stringify({ method, completionKey, lines: resolved.lines }),
     });
     if (!response.ok)
       return {
@@ -1301,6 +1305,7 @@ async function benefitCharge(
       totalCents: body.totalCents,
       receiptNumber: body.receiptNumber,
     });
+    pendingBenefit = null;
     return { ok: true, outcome };
   } catch (error) {
     if (error instanceof RevokedError)
