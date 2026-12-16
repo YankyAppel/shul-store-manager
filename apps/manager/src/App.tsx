@@ -1042,6 +1042,10 @@ function ProductModal({
   const [newCategoryName, setNewCategoryName] = useState('');
   const [newCategorySecondaryName, setNewCategorySecondaryName] = useState('');
   const [creatingCategory, setCreatingCategory] = useState(false);
+  const barcodesRef = useRef(barcodes);
+  barcodesRef.current = barcodes;
+  const imageIdRef = useRef(images.imageId);
+  imageIdRef.current = images.imageId;
   function addBarcode(value = barcode) {
     const clean = value.trim();
     if (clean && !barcodes.includes(clean)) {
@@ -1050,13 +1054,19 @@ function ProductModal({
         void window.storeApi.cloudAccount
           .lookupBarcodeSuggestion(clean)
           .then((suggestion) => {
-            if (!suggestion) return;
+            if (!suggestion || !barcodesRef.current.includes(clean)) return;
             setName((current) => (current.trim() ? current : suggestion.name));
             if (suggestion.image_url)
               void window.storeApi.images
                 .fetchRemote(suggestion.image_url)
                 .then((image) => {
-                  if (image && !images.imageId) void images.change(image);
+                  if (!image) return;
+                  if (
+                    !imageIdRef.current &&
+                    barcodesRef.current.includes(clean)
+                  )
+                    void images.change(image);
+                  else void window.storeApi.images.discard(image.id);
                 })
                 .catch(() => undefined);
           })
