@@ -562,7 +562,7 @@ describe('payment transactions & integration', () => {
         frozenSnapshot,
       );
     }).toThrow(
-      'A sale with this completion key already exists with different details.',
+      'A sale with this completion key was already paid for with a different charge reference',
     );
   });
 

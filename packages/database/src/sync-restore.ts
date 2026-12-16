@@ -708,7 +708,7 @@ function applyKiosk(connection: SqliteDatabase, payload: KioskPayload): void {
     .run(
       payload.id,
       payload.name,
-      RESTORED_KIOSK_CREDENTIAL_SENTINEL,
+      `${RESTORED_KIOSK_CREDENTIAL_SENTINEL}:${payload.id}`,
       RESTORED_KIOSK_CREDENTIAL_SENTINEL,
       payload.createdAt,
       updatedAt,
