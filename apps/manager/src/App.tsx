@@ -128,11 +128,22 @@ export function App() {
     void window.storeApi.cloudAccount.getState().then((state) => {
       cloudSignedIn ??= state.signedIn;
     });
+    let lastTouch = 0;
+    const onActivity = () => {
+      const now = Date.now();
+      if (now - lastTouch < 10_000) return;
+      lastTouch = now;
+      void window.storeApi.auth.touch();
+    };
+    for (const event of ['pointermove', 'pointerdown', 'keydown', 'wheel'])
+      window.addEventListener(event, onActivity, { passive: true });
     return () => {
       mounted = false;
       unsubscribe();
       unsubscribeLocked();
       unsubscribeCloud();
+      for (const event of ['pointermove', 'pointerdown', 'keydown', 'wheel'])
+        window.removeEventListener(event, onActivity);
     };
   }, []);
 
@@ -1027,12 +1038,30 @@ function ProductModal({
     })) ?? [],
   );
   const [saving, setSaving] = useState(false);
+  const [modalError, setModalError] = useState('');
   const [newCategoryName, setNewCategoryName] = useState('');
   const [newCategorySecondaryName, setNewCategorySecondaryName] = useState('');
   const [creatingCategory, setCreatingCategory] = useState(false);
   function addBarcode(value = barcode) {
     const clean = value.trim();
-    if (clean && !barcodes.includes(clean)) setBarcodes([...barcodes, clean]);
+    if (clean && !barcodes.includes(clean)) {
+      setBarcodes([...barcodes, clean]);
+      if (!clean.startsWith('SSM-'))
+        void window.storeApi.cloudAccount
+          .lookupBarcodeSuggestion(clean)
+          .then((suggestion) => {
+            if (!suggestion) return;
+            setName((current) => (current.trim() ? current : suggestion.name));
+            if (suggestion.image_url)
+              void window.storeApi.images
+                .fetchRemote(suggestion.image_url)
+                .then((image) => {
+                  if (image && !images.imageId) void images.change(image);
+                })
+                .catch(() => undefined);
+          })
+          .catch(() => undefined);
+    }
     setBarcode('');
   }
   async function close() {
@@ -1073,7 +1102,7 @@ function ProductModal({
       const message = messageFrom(e);
       if (message.startsWith('PERMISSION_DENIED:')) {
         onRequestApproval('products.edit', saveProduct);
-      } else setError(message);
+      } else setModalError(message);
       setSaving(false);
     }
   }
@@ -1094,7 +1123,7 @@ function ProductModal({
       const message = messageFrom(e);
       if (message.startsWith('PERMISSION_DENIED:'))
         onRequestApproval('create_category', createCategory);
-      else setError(message);
+      else setModalError(message);
     } finally {
       setCreatingCategory(false);
     }
@@ -1104,6 +1133,14 @@ function ProductModal({
       title={product ? 'Edit product' : 'New product'}
       onClose={() => void close()}
     >
+      {modalError && (
+        <div className="alert">
+          <span>{modalError}</span>
+          <button type="button" onClick={() => setModalError('')}>
+            ×
+          </button>
+        </div>
+      )}
       <form onSubmit={submit}>
         <ImagePicker
           imageId={images.imageId}
@@ -1154,6 +1191,12 @@ function ProductModal({
               placeholder="New category name"
               value={newCategoryName}
               onChange={(event) => setNewCategoryName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  void createCategory();
+                }
+              }}
             />
             {newCategoryName && (
               <input
@@ -1162,6 +1205,12 @@ function ProductModal({
                 onChange={(event) =>
                   setNewCategorySecondaryName(event.target.value)
                 }
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    void createCategory();
+                  }
+                }}
               />
             )}
           </label>
