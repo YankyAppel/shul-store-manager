@@ -39,6 +39,7 @@ export const kioskChargeRequestSchema = z
 export const kioskBenefitRequestSchema = z
   .object({
     method: z.enum(['snap_ebt', 'wic']),
+    completionKey: z.string().uuid(),
     lines: z.array(chargeLine).min(1).max(500),
   })
   .strict();

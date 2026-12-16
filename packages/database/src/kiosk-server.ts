@@ -411,7 +411,7 @@ export class KioskServer {
         try {
           sale = this.db.completeSale(
             {
-              completionKey: randomUUID(),
+              completionKey: input.completionKey,
               lines: input.lines.map((line) => ({
                 productId: line.productId,
                 quantity: line.quantity,
