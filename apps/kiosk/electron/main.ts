@@ -1175,18 +1175,20 @@ async function priceCart(lines: KioskCartLine[]): Promise<KioskPriceResult> {
         (candidate) => candidate.id === line.productId,
       )!;
       const localProduct = localDatabase!.getProduct(line.productId);
-      const subtotalCents = product.priceCents * line.quantity;
+      const displayed = Math.round(product.priceCents * line.quantity);
       const taxCents = localProduct.taxable
         ? settings.pricesIncludeTax
           ? Math.round(
-              (subtotalCents * settings.taxRateBps) /
-                (10000 + settings.taxRateBps),
+              (displayed * settings.taxRateBps) / (10000 + settings.taxRateBps),
             )
-          : Math.round((subtotalCents * settings.taxRateBps) / 10000)
+          : Math.round((displayed * settings.taxRateBps) / 10000)
         : 0;
+      const subtotalCents = settings.pricesIncludeTax
+        ? displayed - taxCents
+        : displayed;
       const totalCents = settings.pricesIncludeTax
-        ? subtotalCents
-        : subtotalCents + taxCents;
+        ? displayed
+        : displayed + taxCents;
       return {
         productId: line.productId,
         quantity: line.quantity,
