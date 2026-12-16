@@ -101,7 +101,7 @@ const api = {
       },
     });
   },
-  charge: (lines: { quantity: number }[]) =>
+  charge: () =>
     Promise.resolve({
       ok: true,
       outcome: {
@@ -111,7 +111,7 @@ const api = {
         receiptNumber: 'DEMO-0001',
       },
     }),
-  benefitCharge: (lines: { quantity: number }[]) =>
+  benefitCharge: () =>
     Promise.resolve({
       ok: true,
       outcome: {
