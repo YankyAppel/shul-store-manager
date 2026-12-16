@@ -692,9 +692,17 @@ function applyPaymentTransaction(
     );
 }
 
-function applyKiosk(connection: SqliteDatabase, payload: KioskPayload): void {
+function applyKiosk(
+  connection: SqliteDatabase,
+  payload: KioskPayload,
+  revokeWhenUnspecified: boolean,
+): void {
   const updatedAt = payload.updatedAt ?? payload.createdAt;
-  const revokedAt = payload.revokedAt ?? new Date().toISOString();
+  // Restored kiosks carry placeholder credentials, so a backup that does not
+  // record a revoked_at is revived as revoked; live sync honors the payload.
+  const revokedAt =
+    payload.revokedAt ??
+    (revokeWhenUnspecified ? new Date().toISOString() : null);
   connection
     .prepare(
       `INSERT INTO kiosks
@@ -741,6 +749,7 @@ export function applyOne(
   connection: SqliteDatabase,
   event: ValidatedRestoreEvent,
   counts: RestoreCounts,
+  options?: { restore?: boolean },
 ): void {
   switch (event.entityType) {
     case 'settings':
@@ -791,7 +800,11 @@ export function applyOne(
       counts.paymentTransactions += 1;
       break;
     case 'kiosk':
-      applyKiosk(connection, event.payload as KioskPayload);
+      applyKiosk(
+        connection,
+        event.payload as KioskPayload,
+        options?.restore === true,
+      );
       counts.kiosks += 1;
       break;
     case 'audit_event':
@@ -841,7 +854,7 @@ export function restoreFromEvents(
       deferredRefunds.push(event);
       continue;
     }
-    applyOne(connection, event, counts);
+    applyOne(connection, event, counts, { restore: true });
     if (event.entityType === 'sale') {
       const sale = event.payload as SalePayload;
       counts.ledgerEntries += sale.ledgerEntry ? 1 : 0;
@@ -861,7 +874,7 @@ export function restoreFromEvents(
     );
   }
   for (const event of deferredRefunds) {
-    applyOne(connection, event, counts);
+    applyOne(connection, event, counts, { restore: true });
     seedOutbox.run(
       event.sequence,
       event.eventId,
