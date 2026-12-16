@@ -2244,7 +2244,7 @@ async function printHtmlDocument(
       app.getPath('temp'),
       `suma-print-${randomUUID()}.html`,
     );
-    await writeFile(htmlPath, html, 'utf8');
+    await writeFile(htmlPath, html, { encoding: 'utf8', mode: 0o600 });
     try {
       await printWindow.loadFile(htmlPath);
     } finally {
