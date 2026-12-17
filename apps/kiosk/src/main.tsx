@@ -1016,10 +1016,11 @@ function App() {
   }, [screen, cart]);
 
   useEffect(() => {
-    if (screen !== 'shopping' || cart.length === 0) {
+    if (cart.length === 0) {
       setQuote(undefined);
       return;
     }
+    if (screen !== 'shopping') return;
     void window.kioskApi
       .priceCart(cart)
       .then((result) => {
@@ -1118,8 +1119,11 @@ function App() {
     );
   }
 
+  const [payingMethod, setPayingMethod] = useState<'card' | 'benefit'>('card');
+
   async function pay() {
     if (!cart.length) return;
+    setPayingMethod('card');
     setScreen('paying');
     setMessage('');
     const result = await window.kioskApi.charge(cart);
@@ -1128,6 +1132,7 @@ function App() {
 
   async function payWithBenefit(method: 'snap_ebt' | 'wic') {
     if (!cart.length) return;
+    setPayingMethod('benefit');
     setScreen('paying');
     setMessage('');
     const result = await window.kioskApi.benefitCharge(cart, method);
@@ -1223,7 +1228,7 @@ function App() {
         </button>
       </main>
     );
-  if (screen === 'recovery' || state.inFlightCharge)
+  if (screen === 'recovery' || (state.inFlightCharge && screen !== 'paying'))
     return (
       <main className="center-screen recovery-screen">
         <h1>
@@ -1264,8 +1269,24 @@ function App() {
   if (screen === 'paying')
     return (
       <main className="center-screen">
-        <h1>Processing payment…</h1>
-        <p>Please wait. Do not remove your card until the terminal says so.</p>
+        {payingMethod === 'card' ? (
+          <>
+            <h1>
+              {quote
+                ? `Total: ${money(quote.totalCents)}`
+                : 'Processing payment…'}
+            </h1>
+            <p>Tap, insert or swipe your card on the terminal now.</p>
+            <p>
+              Please wait. Do not remove your card until the terminal says so.
+            </p>
+          </>
+        ) : (
+          <>
+            <h1>Processing payment…</h1>
+            <p>Please wait.</p>
+          </>
+        )}
       </main>
     );
   if (screen === 'approved')
