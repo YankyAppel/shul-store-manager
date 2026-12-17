@@ -11,6 +11,7 @@ import {
   calculateCart,
   encodeScryptPinHash,
   kioskAdminVerifyRequestSchema,
+  kioskBenefitRequestSchema,
   kioskChargeRequestSchema,
   kioskPairRequestSchema,
   kioskPriceRequestSchema,
@@ -354,6 +355,7 @@ export class KioskServer {
             name: product.name,
             secondaryName: product.secondaryName,
             priceCents: product.sellingPriceCents,
+            salePriceCents: product.salePriceCents ?? null,
             barcodes: product.barcodes.map((barcode) => barcode.value),
             soldBy: product.soldBy,
             unit: product.unit,
@@ -400,6 +402,40 @@ export class KioskServer {
           ...(outcome.receiptNumber !== undefined
             ? { receiptNumber: outcome.receiptNumber }
             : {}),
+        });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/benefits') {
+        const input = kioskBenefitRequestSchema.parse(await readBody(req));
+        let sale;
+        try {
+          sale = this.db.completeSale(
+            {
+              completionKey: input.completionKey,
+              lines: input.lines.map((line) => ({
+                productId: line.productId,
+                quantity: line.quantity,
+                barcodeUsed: line.barcodeUsed,
+              })),
+              payment: {
+                method: input.method,
+                approved: true,
+                terminalReference: null,
+              },
+            },
+            undefined,
+            kiosk.id,
+          );
+        } catch (saleError) {
+          return json(res, 400, {
+            error:
+              saleError instanceof Error ? saleError.message : 'Sale failed.',
+          });
+        }
+        return json(res, 200, {
+          status: 'approved',
+          totalCents: sale.totalCents,
+          receiptNumber: sale.receiptNumber,
         });
       }
 

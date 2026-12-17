@@ -43,6 +43,7 @@ export function StaffSection() {
       await window.storeApi.staff.create({ name, role, pin, permissions });
       setName('');
       setPin('');
+      setError('');
       await refresh();
     } catch (reason) {
       setError(
@@ -73,6 +74,7 @@ export function StaffSection() {
         permissions: account.permissions,
       });
       setEditingNameId(null);
+      setError('');
       await refresh();
     } catch (reason) {
       setError(
@@ -112,6 +114,7 @@ export function StaffSection() {
         active: account.active,
         permissions: next,
       });
+      setError('');
       await refresh();
     } catch (reason) {
       setError(
@@ -129,6 +132,7 @@ export function StaffSection() {
         active: !account.active,
         permissions: account.permissions,
       });
+      setError('');
       await refresh();
     } catch (reason) {
       setError(
@@ -146,9 +150,6 @@ export function StaffSection() {
         Owners can always do everything. Cashier permissions let you give access
         to only the work each person needs.
       </Explain>
-      <p>
-        Choose what each cashier can do. Owners always have all permissions.
-      </p>
       {error && <div className="alert">{error}</div>}
       <div className="staff-list">
         {staff.map((account) => (
@@ -305,7 +306,7 @@ export function StaffSection() {
           Add staff account
         </button>
       </div>
-      <label>
+      <label className="idle-lock">
         Lock the manager after inactivity (minutes)
         <input
           type="number"

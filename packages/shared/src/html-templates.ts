@@ -19,6 +19,25 @@ export function escapeHtml(value: string | null | undefined): string {
     .replaceAll("'", '&#39;');
 }
 
+function tenderLabel(tender: string): string {
+  switch (tender) {
+    case 'cash':
+      return 'Cash';
+    case 'external_terminal':
+      return 'External terminal';
+    case 'integrated_card':
+      return 'Card';
+    case 'snap_ebt':
+      return 'SNAP/EBT';
+    case 'wic':
+      return 'WIC';
+    case 'account':
+      return 'Charged to Account';
+    default:
+      return tender;
+  }
+}
+
 function formatCents(cents: number): string {
   const isNegative = cents < 0;
   const abs = Math.abs(cents);
@@ -323,7 +342,7 @@ export function dailyReportHtml(data: {
   </div>
   <div class="section">
     <h2>Tenders</h2>
-    <table>${rows(report.tenders.map((item) => `<tr><td>${escapeHtml(item.tender)} (${item.saleCount})</td><td>${money(item.totalCents)}</td></tr>`))}</table>
+    <table>${rows(report.tenders.map((item) => `<tr><td>${escapeHtml(tenderLabel(item.tender))} (${item.saleCount})</td><td>${money(item.totalCents)}</td></tr>`))}</table>
   </div>
   <div class="section cash">
     <h2>Cash reconciliation</h2>

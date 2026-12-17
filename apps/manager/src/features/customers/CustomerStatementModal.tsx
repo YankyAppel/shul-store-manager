@@ -62,10 +62,10 @@ export function CustomerStatementModal({
       const [sy, sm, sd] = startParts as [number, number, number];
       const [ey, em, ed] = endParts as [number, number, number];
 
-      const startDateObj = new Date(Date.UTC(sy, sm - 1, sd, 0, 0, 0, 0));
-      const endDateExclusiveObj = new Date(
-        Date.UTC(ey, em - 1, ed + 1, 0, 0, 0, 0),
-      );
+      // Statement days are local business days — UTC midnights would cut
+      // early-morning sales into the previous day.
+      const startDateObj = new Date(sy, sm - 1, sd, 0, 0, 0, 0);
+      const endDateExclusiveObj = new Date(ey, em - 1, ed + 1, 0, 0, 0, 0);
 
       if (
         Number.isNaN(startDateObj.getTime()) ||

@@ -11,6 +11,23 @@ import {
 } from '@shul-store/shared';
 import { formatMoney, formatQuantity, messageFrom } from '../utils/formatters';
 
+function tenderLabel(method: string): string {
+  switch (method) {
+    case 'cash':
+      return 'Cash';
+    case 'external_terminal':
+      return 'External terminal';
+    case 'integrated_card':
+      return 'Card';
+    case 'snap_ebt':
+      return 'SNAP/EBT';
+    case 'wic':
+      return 'WIC';
+    default:
+      return 'Charged to Account';
+  }
+}
+
 export function SalesHistory({
   onViewCustomer,
 }: {
@@ -521,13 +538,7 @@ export function SalesHistory({
                     )}
                   </td>
                   <td>{formatMoney(sale.totalCents)}</td>
-                  <td>
-                    {sale.payment.method === 'cash'
-                      ? 'Cash'
-                      : sale.payment.method === 'external_terminal'
-                        ? 'External terminal'
-                        : 'Charged to Account'}
-                  </td>
+                  <td>{tenderLabel(sale.payment.method)}</td>
                   <td>
                     <span className="badge badge-active">{sale.status}</span>
                   </td>
@@ -619,14 +630,7 @@ export function SalesHistory({
                 )}{' '}
                 (Change: {formatMoney(selected.payment.changeDueCents ?? 0)})
               </div>
-            ) : selected.payment.method === 'external_terminal' ? (
-              <div>
-                External terminal{' '}
-                {selected.payment.terminalReference
-                  ? `(Ref: ${selected.payment.terminalReference})`
-                  : ''}
-              </div>
-            ) : (
+            ) : selected.payment.method === 'account' ? (
               <div>
                 <div>
                   <strong>Charged to Account</strong>
@@ -643,6 +647,15 @@ export function SalesHistory({
                         selected.totalCents,
                   )}
                 </div>
+              </div>
+            ) : (
+              <div>
+                {selected.benefitPayment
+                  ? `${tenderLabel(selected.benefitPayment.method)} + ${tenderLabel(selected.payment.method)}`
+                  : tenderLabel(selected.payment.method)}
+                {selected.payment.terminalReference
+                  ? ` (Ref: ${selected.payment.terminalReference})`
+                  : ''}
               </div>
             )}
           </div>

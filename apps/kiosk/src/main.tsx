@@ -38,6 +38,13 @@ function money(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
 }
 
+function effectivePrice(product: {
+  priceCents: number;
+  salePriceCents?: number | null;
+}): number {
+  return product.salePriceCents ?? product.priceCents;
+}
+
 function Keypad({
   value,
   onChange,
@@ -1014,12 +1021,23 @@ function App() {
       return;
     }
     if (screen !== 'shopping') return;
-    void window.kioskApi.priceCart(cart).then((result) => {
-      if (result.ok) {
-        setQuote(result.quote);
-        setMessage('');
-      } else setMessage(result.message);
-    });
+    void window.kioskApi
+      .priceCart(cart)
+      .then((result) => {
+        if (result.ok) {
+          setQuote(result.quote);
+          setMessage('');
+        } else {
+          setQuote(undefined);
+          setMessage(result.message);
+        }
+      })
+      .catch((error) => {
+        setQuote(undefined);
+        setMessage(
+          error instanceof Error ? error.message : 'Price check failed.',
+        );
+      });
   }, [cart, screen]);
 
   const products = state?.catalog?.products ?? [];
@@ -1036,6 +1054,7 @@ function App() {
 
   function startShopping() {
     setMessage('');
+    setCart([]);
     setScreen('shopping');
   }
 
@@ -1405,6 +1424,11 @@ function App() {
             ))}
           </div>
           <div className="product-grid">
+            {visibleProducts.length === 0 && (
+              <p style={{ gridColumn: '1 / -1', color: '#64748b' }}>
+                No items here yet — try another category or scan a barcode.
+              </p>
+            )}
             {visibleProducts.map((product) => (
               <button
                 type="button"
@@ -1435,9 +1459,13 @@ function App() {
                 )}
                 <b>
                   {product.soldBy === 'weight'
-                    ? `${money(product.priceCents)}/${product.unit ?? 'lb'}`
-                    : money(product.priceCents)}
+                    ? `${money(effectivePrice(product))}/${product.unit ?? 'lb'}`
+                    : money(effectivePrice(product))}
                 </b>
+                {product.salePriceCents !== null &&
+                  product.salePriceCents !== undefined && (
+                    <s>{money(product.priceCents)}</s>
+                  )}
               </button>
             ))}
           </div>
@@ -1458,8 +1486,8 @@ function App() {
                       <strong>{product?.name ?? 'Item'}</strong>
                       <span>
                         {byWeight
-                          ? `${money(product?.priceCents ?? 0)}/${product?.unit ?? 'lb'}`
-                          : `${money(product?.priceCents ?? 0)} each`}
+                          ? `${money(product ? effectivePrice(product) : 0)}/${product?.unit ?? 'lb'}`
+                          : `${money(product ? effectivePrice(product) : 0)} each`}
                       </span>
                     </div>
                     {byWeight ? (
@@ -1537,7 +1565,10 @@ function App() {
           <button
             type="button"
             className="secondary wide-button"
-            onClick={() => setScreen('attract')}
+            onClick={() => {
+              setCart([]);
+              setScreen('attract');
+            }}
           >
             Cancel
           </button>
@@ -1548,8 +1579,8 @@ function App() {
           <div className="modal">
             <div className="modal-title">Weigh — {weighProduct.name}</div>
             <p>
-              {money(weighProduct.priceCents)}/{weighProduct.unit ?? 'lb'} —
-              place the item on the scale
+              {money(effectivePrice(weighProduct))}/{weighProduct.unit ?? 'lb'}{' '}
+              — place the item on the scale
             </p>
             {scaleStatus?.connected && scaleReading ? (
               <p className="weigh-reading">

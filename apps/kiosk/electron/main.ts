@@ -27,6 +27,7 @@ import {
   restoreFromCloud,
 } from '@shul-store/sync';
 import {
+  calculateCart,
   encodeScryptPinHash,
   KIOSK_DISCOVERY_PORT,
   parseKioskDiscoveryBeacon,
@@ -716,6 +717,7 @@ function localCatalog(): ReturnType<typeof kioskCatalogResponseSchema.parse> {
       name: product.name,
       secondaryName: product.secondaryName,
       priceCents: product.sellingPriceCents,
+      salePriceCents: product.salePriceCents ?? null,
       barcodes: product.barcodes.map((barcode) => barcode.value),
       soldBy: product.soldBy,
       unit: product.unit,
@@ -851,6 +853,7 @@ async function finishCloudSignIn(
   if (!localDatabase) throw new Error('The kiosk database is not ready.');
   localDatabase.setCloudStoreId(storeId);
   const deviceId = localDatabase.ensureDeviceId();
+  localDatabase.ensureLocalKiosk(deviceId, state.kioskName || 'Kiosk');
   state.kioskId = deviceId;
   cloudTransport = new AccountSupabaseTransport({
     supabaseUrl: config.supabaseUrl,
@@ -1160,56 +1163,39 @@ async function priceCart(lines: KioskCartLine[]): Promise<KioskPriceResult> {
   if (!resolved.ok) return resolved.result;
   if (cloudEngine && localDatabase && state.catalog) {
     const settings = localDatabase.getSettings();
-    // Merge lines the same way the charge path does (same product + barcode)
-    // so the displayed total always equals the charged amount.
-    const merged = new Map<string, KioskResolvedLine>();
+    // Merge and price exactly like PaymentService.validate so the quoted
+    // total always matches the amount the card is actually charged.
+    const merged = new Map<string, { productId: string; quantity: number }>();
     for (const line of resolved.lines) {
       const key = `${line.productId}::${line.barcodeUsed ?? ''}`;
       const existing = merged.get(key);
       if (existing) existing.quantity += line.quantity;
-      else merged.set(key, { ...line });
+      else
+        merged.set(key, { productId: line.productId, quantity: line.quantity });
     }
     const mergedLines = [...merged.values()];
-    const quoted = mergedLines.map((line) => {
-      const product = state.catalog!.products.find(
-        (candidate) => candidate.id === line.productId,
-      )!;
-      const localProduct = localDatabase!.getProduct(line.productId);
-      const displayed = Math.round(product.priceCents * line.quantity);
-      const taxCents = localProduct.taxable
-        ? settings.pricesIncludeTax
-          ? Math.round(
-              (displayed * settings.taxRateBps) / (10000 + settings.taxRateBps),
-            )
-          : Math.round((displayed * settings.taxRateBps) / 10000)
-        : 0;
-      const subtotalCents = settings.pricesIncludeTax
-        ? displayed - taxCents
-        : displayed;
-      const totalCents = settings.pricesIncludeTax
-        ? displayed
-        : displayed + taxCents;
-      return {
-        productId: line.productId,
-        quantity: line.quantity,
-        unitPriceCents: product.priceCents,
-        subtotalCents,
-        taxCents,
-        totalCents,
-        name: product.name,
-        secondaryName: product.secondaryName,
-      };
-    });
+    const products = mergedLines.map((line) => ({
+      product: localDatabase!.getProduct(line.productId),
+      quantity: line.quantity,
+    }));
+    const calculated = calculateCart(products, settings);
+    const quoted = calculated.lines.map((line, index) => ({
+      productId: line.productId,
+      quantity: line.quantity,
+      unitPriceCents: line.unitPriceCents,
+      subtotalCents: line.subtotalCents,
+      taxCents: line.taxCents,
+      totalCents: line.totalCents,
+      name: products[index]!.product.name,
+      secondaryName: products[index]!.product.secondaryName,
+    }));
     return {
       ok: true,
       quote: kioskPriceResponseSchema.parse({
         lines: quoted,
-        subtotalCents: quoted.reduce(
-          (sum, line) => sum + line.subtotalCents,
-          0,
-        ),
-        taxCents: quoted.reduce((sum, line) => sum + line.taxCents, 0),
-        totalCents: quoted.reduce((sum, line) => sum + line.totalCents, 0),
+        subtotalCents: calculated.subtotalCents,
+        taxCents: calculated.taxCents,
+        totalCents: calculated.totalCents,
       }),
     };
   }
@@ -1242,6 +1228,8 @@ async function priceCart(lines: KioskCartLine[]): Promise<KioskPriceResult> {
   }
 }
 
+let pendingBenefit: { signature: string; completionKey: string } | null = null;
+
 async function benefitCharge(
   lines: KioskCartLine[],
   method: 'snap_ebt' | 'wic',
@@ -1255,41 +1243,77 @@ async function benefitCharge(
       code: resolved.result.code,
       message: resolved.result.message,
     };
-  if (!localDatabase)
-    return {
-      ok: false,
-      code: 'error',
-      message: 'The kiosk database is not ready.',
-    };
-  try {
-    const sale = localDatabase.completeSale(
-      {
-        completionKey: randomUUID(),
-        lines: resolved.lines,
-        payment: {
-          method,
-          approved: true,
-          terminalReference: null,
+  // Reuse one completion key per cart+method so a retry after a lost
+  // response replays the same sale instead of double-charging the benefit.
+  const signature = JSON.stringify({ method, lines: resolved.lines });
+  if (pendingBenefit?.signature !== signature) {
+    pendingBenefit = { signature, completionKey: randomUUID() };
+  }
+  const completionKey = pendingBenefit.completionKey;
+  if (cloudEngine && localDatabase) {
+    try {
+      const sale = localDatabase.completeSale(
+        {
+          completionKey,
+          lines: resolved.lines,
+          payment: {
+            method,
+            approved: true,
+            terminalReference: null,
+          },
         },
-      },
-      undefined,
-      state.kioskId,
-    );
+        undefined,
+        state.kioskId,
+      );
+      const outcome = kioskChargeOutcomeSchema.parse({
+        status: 'approved',
+        chargeReference: randomUUID(),
+        totalCents: sale.totalCents,
+        receiptNumber: sale.receiptNumber,
+      });
+      pendingBenefit = null;
+      return { ok: true, outcome };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Sale failed.';
+      return {
+        ok: false,
+        code: 'error',
+        message: message.includes('remainder')
+          ? 'Part of this sale is not benefit-eligible — please see the cashier.'
+          : message,
+      };
+    }
+  }
+  try {
+    const response = await request('/api/benefits', {
+      method: 'POST',
+      body: JSON.stringify({ method, completionKey, lines: resolved.lines }),
+    });
+    if (!response.ok)
+      return {
+        ok: false,
+        code: 'error',
+        message: await responseError(response),
+      };
+    const body = (await response.json()) as {
+      totalCents: number;
+      receiptNumber?: string;
+    };
     const outcome = kioskChargeOutcomeSchema.parse({
       status: 'approved',
       chargeReference: randomUUID(),
-      totalCents: sale.totalCents,
-      receiptNumber: sale.receiptNumber,
+      totalCents: body.totalCents,
+      receiptNumber: body.receiptNumber,
     });
+    pendingBenefit = null;
     return { ok: true, outcome };
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Sale failed.';
+    if (error instanceof RevokedError)
+      return { ok: false, code: 'revoked', message: error.message };
     return {
       ok: false,
-      code: 'error',
-      message: message.includes('remainder')
-        ? 'Part of this sale is not benefit-eligible — please see the cashier.'
-        : message,
+      code: 'manager-unreachable',
+      message: 'The manager cannot be reached.',
     };
   }
 }
@@ -1367,6 +1391,20 @@ async function charge(lines: KioskCartLine[]): Promise<KioskChargeResult> {
       });
       return { ok: true, outcome };
     } catch (error) {
+      // A deterministic failure (unpaired kiosk, invalid line, no stock)
+      // throws before a transaction row exists; recoverable errors leave a
+      // row for reconcile. Only clear the in-flight marker for the former —
+      // otherwise the kiosk is trapped on the recovery screen forever.
+      if (
+        state.inFlightCharge &&
+        !localDatabase.getPaymentTransaction(
+          state.inFlightCharge.chargeReference,
+        )
+      ) {
+        state.inFlightCharge = null;
+        await persist();
+        publish();
+      }
       return {
         ok: false,
         code: 'error',
@@ -1673,6 +1711,7 @@ app.whenReady().then(async () => {
     state.cloudSupabaseAnonKey
   ) {
     const deviceId = localDatabase.ensureDeviceId();
+    localDatabase.ensureLocalKiosk(deviceId, state.kioskName || 'Kiosk');
     state.kioskId = deviceId;
     cloudTransport = new AccountSupabaseTransport({
       supabaseUrl: state.cloudSupabaseUrl,

@@ -2356,6 +2356,19 @@ export class StoreDatabase {
       .run(id, name, tokenHash, pinHash, now(), now());
     this.enqueueEntity('kiosk', id);
   }
+
+  /** Cloud-signed-in kiosks use their sync device id as the kiosk identity;
+   * ensure a matching row exists locally so sales/payment FK checks pass.
+   * Enqueued for sync so other devices learn the kiosk identity before the
+   * sale/payment events that reference it arrive. */
+  ensureLocalKiosk(id: string, name: string): void {
+    const result = this.connection
+      .prepare(
+        'INSERT OR IGNORE INTO kiosks (id,name,token_hash,admin_pin_hash,created_at,updated_at) VALUES (?,?,?,?,?,?)',
+      )
+      .run(id, name || 'Kiosk', `local:${id}`, '', now(), now());
+    if (result.changes > 0) this.enqueueEntity('kiosk', id);
+  }
   getKioskAdminPinHash(id: string): string | null {
     const row = this.connection
       .prepare('SELECT admin_pin_hash FROM kiosks WHERE id=?')
@@ -3107,9 +3120,17 @@ export class StoreDatabase {
       .prepare('SELECT * FROM payments WHERE sale_id = ?')
       .get(existingSaleId) as Row | undefined;
 
-    // 1. Compare tender method
+    // 1. Compare tender method (benefit sales store the conventional
+    // remainder tender 'external_terminal'; card sales store
+    // 'immediate_payment').
+    const expectedTender =
+      input.payment.method === 'snap_ebt' || input.payment.method === 'wic'
+        ? 'external_terminal'
+        : input.payment.method === 'integrated_card'
+          ? 'immediate_payment'
+          : input.payment.method;
     const existingTender = String(sale.tender_type ?? '');
-    if (existingTender !== input.payment.method) {
+    if (existingTender !== expectedTender) {
       throw new Error(
         'A sale with this completion key already exists with different details.',
       );
@@ -4641,7 +4662,9 @@ export class StoreDatabase {
           );
           const local = this.localSyncVersion(event.entityType, event.entityId);
           const localRevoked =
-            event.entityType === 'kiosk' && local?.revokedAt !== null;
+            event.entityType === 'kiosk' &&
+            local !== null &&
+            local.revokedAt !== null;
           const incomingRevoked =
             event.entityType === 'kiosk' &&
             payload.revokedAt !== null &&

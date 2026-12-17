@@ -289,6 +289,13 @@ function declinedCharge(value: Record<string, unknown>): boolean {
   return code === 'd' || code === 'declined' || code === 'decline';
 }
 
+/** xResult 'E' is a definite processor error — retryable, not a lost
+ * response, so it must not be parked as a lost-response pending. */
+function erroredCharge(value: Record<string, unknown>): boolean {
+  const code = resultCode(value);
+  return code === 'e' || code === 'error';
+}
+
 function responseText(value: Record<string, unknown>): string | undefined {
   for (const key of ['xError', 'xErrorMessage', 'xMessage', 'message']) {
     if (typeof value[key] === 'string' && value[key].trim()) {
@@ -499,6 +506,12 @@ export function createCardknoxBbposProcessor(
           declineReason:
             responseText(body) ?? 'The card was declined by the processor.',
         };
+      } else if (erroredCharge(body)) {
+        result = {
+          status: 'error',
+          errorMessage:
+            responseText(body) ?? 'The card reader reported an error.',
+        };
       } else {
         result = bbposPending(
           responseText(body) ??
@@ -534,6 +547,15 @@ export function createCardknoxBbposProcessor(
           const result: ChargeResult = {
             status: 'declined',
             ...(reason ? { declineReason: reason } : {}),
+          };
+          await storage.set(chargeReference, result);
+          return result;
+        }
+        if (erroredCharge(transaction)) {
+          const result: ChargeResult = {
+            status: 'error',
+            errorMessage:
+              responseText(transaction) ?? 'The card reader reported an error.',
           };
           await storage.set(chargeReference, result);
           return result;
@@ -943,6 +965,15 @@ export function createUsaepayPaymentEngineProcessor(
             }),
           },
         );
+        if (!response.ok) {
+          const result: UsaepayStoredResult = {
+            status: 'error',
+            errorMessage:
+              'USAePay rejected the payment request. No charge was sent to the terminal.',
+          };
+          await storage.set(request.chargeReference, result);
+          return publicUsaepayResult(result);
+        }
         body = await usaepayJson(response);
       } catch {
         const result = usaepayPending(
@@ -953,6 +984,9 @@ export function createUsaepayPaymentEngineProcessor(
       }
       const requestKey = body?.key;
       if (typeof requestKey !== 'string' || !requestKey.trim()) {
+        // An OK response without a parseable request key may still have
+        // registered — treat it as pending/needs-attention, never a
+        // retryable error, so the card is not charged twice.
         const result = usaepayPending(
           'USAePay did not return a payment request key. The payment needs attention.',
         );

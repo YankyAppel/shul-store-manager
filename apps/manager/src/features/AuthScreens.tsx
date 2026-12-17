@@ -64,7 +64,15 @@ export function FirstOwnerSetup({
         </label>
         <label>
           Owner PIN (4–8 digits)
-          <input value={pin.replace(/./g, '•')} readOnly />
+          <input
+            type="password"
+            inputMode="numeric"
+            autoComplete="off"
+            value={pin}
+            onChange={(e) =>
+              setPin(e.target.value.replace(/\D/g, '').slice(0, 8))
+            }
+          />
         </label>
         <Keypad value={pin} onChange={setPin} />
         {error && <div className="alert">{error}</div>}
@@ -139,7 +147,20 @@ export function LockScreen({ onSignedIn }: { onSignedIn(): void }) {
         </label>
         <label>
           PIN
-          <input value={pin.replace(/./g, '•')} readOnly />
+          <input
+            type="password"
+            inputMode="numeric"
+            autoComplete="off"
+            autoFocus
+            value={pin}
+            onChange={(e) =>
+              setPin(e.target.value.replace(/\D/g, '').slice(0, 8))
+            }
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && selected && pin.length >= 4)
+                void signIn();
+            }}
+          />
         </label>
         <Keypad value={pin} onChange={setPin} />
         {selectedAccount?.lockedUntil &&

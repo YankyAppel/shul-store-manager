@@ -22,22 +22,25 @@ export const kioskPairRequestSchema = z
 export const kioskPriceRequestSchema = z
   .object({ lines: z.array(line).min(1).max(500) })
   .strict();
+const chargeLine = z
+  .object({
+    productId: z.string().uuid(),
+    quantity: quantitySchema,
+    barcodeUsed: z.string().trim().min(1).max(100).nullable(),
+  })
+  .strict();
 export const kioskChargeRequestSchema = z
   .object({
     chargeReference: z.string().uuid(),
     idempotencyKey: z.string().uuid(),
-    lines: z
-      .array(
-        z
-          .object({
-            productId: z.string().uuid(),
-            quantity: quantitySchema,
-            barcodeUsed: z.string().trim().min(1).max(100).nullable(),
-          })
-          .strict(),
-      )
-      .min(1)
-      .max(500),
+    lines: z.array(chargeLine).min(1).max(500),
+  })
+  .strict();
+export const kioskBenefitRequestSchema = z
+  .object({
+    method: z.enum(['snap_ebt', 'wic']),
+    completionKey: z.string().uuid(),
+    lines: z.array(chargeLine).min(1).max(500),
   })
   .strict();
 export const kioskAdminVerifyRequestSchema = z
@@ -62,6 +65,7 @@ export const kioskCatalogResponseSchema = z.object({
       name: z.string(),
       secondaryName: z.string().nullable(),
       priceCents: z.number().int().nonnegative(),
+      salePriceCents: z.number().int().nonnegative().nullable().default(null),
       barcodes: z.array(z.string()),
       soldBy: z.enum(['each', 'weight']).default('each'),
       unit: z.enum(['lb', 'oz', 'kg']).nullable().default(null),
