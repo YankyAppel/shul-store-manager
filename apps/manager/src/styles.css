@@ -144,11 +144,71 @@ body {
 }
 .staff-form {
   display: grid;
-  gap: 12px;
+  gap: 14px;
+  max-width: 560px;
+}
+.staff-form label {
+  display: grid;
+  gap: 5px;
+  color: #4d5d53;
+  font-size: 13px;
+  font-weight: 650;
 }
 .staff-form input[type='text'],
+.staff-form input[type='number'],
 .staff-form input:not([type]) {
-  padding: 8px;
+  padding: 10px 11px;
+  border: 1px solid rgba(5, 11, 8, 0.22);
+  border-radius: 7px;
+  background: #fff;
+}
+.staff-form select {
+  padding: 10px 11px;
+  border: 1px solid rgba(5, 11, 8, 0.22);
+  border-radius: 7px;
+  background: #fff;
+}
+.staff-form fieldset {
+  margin: 0;
+  padding: 12px 16px 14px;
+  border: 1px solid rgba(5, 11, 8, 0.14);
+  border-radius: 8px;
+  display: grid;
+  gap: 8px;
+}
+.staff-form fieldset legend {
+  padding: 0 6px;
+  font-size: 13px;
+  font-weight: 650;
+  color: #3d4c44;
+}
+.staff-form fieldset .check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: normal;
+  color: #3d4c44;
+}
+.staff-form fieldset .check input[type='checkbox'] {
+  width: auto;
+  margin: 0;
+}
+.idle-lock {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+  font-size: 13px;
+  font-weight: 650;
+  color: #4d5d53;
+}
+.idle-lock input {
+  width: 80px;
+  padding: 8px 10px;
+  border: 1px solid rgba(5, 11, 8, 0.22);
+  border-radius: 7px;
+  background: #fff;
 }
 button,
 input,
@@ -244,7 +304,7 @@ nav button {
   background: transparent;
   border: 0;
   border-radius: 8px;
-  padding: 11px 13px;
+  padding: 12px 14px;
   text-align: left;
   font-size: 15px;
   display: flex;
@@ -277,15 +337,15 @@ nav button.active {
 }
 main {
   grid-column: 2;
-  padding: 36px 42px 60px;
-  max-width: 1500px;
+  padding: 40px 48px 64px;
+  max-width: 1900px;
   width: 100%;
 }
 header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 27px;
+  margin-bottom: 30px;
 }
 .header-actions {
   display: flex;
@@ -404,14 +464,14 @@ button.primary:hover {
 }
 .reports-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+  gap: 16px;
 }
 .report-card {
   background: white;
   border: 1px solid rgba(5, 11, 8, 0.1);
-  border-radius: 9px;
-  padding: 16px;
+  border-radius: 10px;
+  padding: 18px;
 }
 .report-card h2 {
   margin: 0 0 12px;
@@ -512,7 +572,7 @@ button.primary:hover {
   justify-content: space-between;
   align-items: center;
   gap: 20px;
-  margin-bottom: 17px;
+  margin-bottom: 20px;
 }
 .search {
   background: white;
@@ -952,7 +1012,7 @@ code {
   padding: 25px;
 }
 .modal {
-  width: min(680px, 96vw);
+  width: min(720px, 96vw);
   max-height: 94vh;
   overflow-y: auto;
   background: #fff;
@@ -991,6 +1051,23 @@ code {
   color: #7d8a83;
   font-style: normal;
   font-weight: normal;
+  font-size: 12px;
+}
+.inline-create {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  margin-top: 8px;
+  align-items: center;
+}
+.inline-create button {
+  white-space: nowrap;
+}
+.inline-create input {
+  margin-top: 0 !important;
+}
+.inline-create-secondary {
+  grid-column: 2;
 }
 .modal input:not([type='checkbox']),
 .modal select,
@@ -1070,6 +1147,8 @@ code {
 }
 .barcode-entry input {
   margin: 0 !important;
+  flex: 1;
+  min-width: 0;
 }
 .barcode-entry button {
   white-space: nowrap;

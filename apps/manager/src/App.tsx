@@ -1127,44 +1127,49 @@ function ProductModal({
               onChange={(e) => setSecondaryName(e.target.value)}
             />
           </label>
-          <label>
-            Category
-            <select
-              required
-              value={categoryId}
-              onChange={(e) => setCategoryId(e.target.value)}
-            >
-              <option value="" disabled>
-                Choose…
-              </option>
-              {categories.map((c) => (
-                <option value={c.id} key={c.id}>
-                  {c.name}
+          <div className="field-group">
+            <label>
+              Category
+              <select
+                required
+                value={categoryId}
+                onChange={(e) => setCategoryId(e.target.value)}
+              >
+                <option value="" disabled>
+                  Choose…
                 </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={() => void createCategory()}
-              disabled={creatingCategory}
-            >
-              + New category
-            </button>
-            <input
-              placeholder="New category name"
-              value={newCategoryName}
-              onChange={(event) => setNewCategoryName(event.target.value)}
-            />
-            {newCategoryName && (
+                {categories.map((c) => (
+                  <option value={c.id} key={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="inline-create">
+              <button
+                type="button"
+                onClick={() => void createCategory()}
+                disabled={creatingCategory || !newCategoryName.trim()}
+              >
+                + New category
+              </button>
               <input
-                placeholder="Secondary name (optional)"
-                value={newCategorySecondaryName}
-                onChange={(event) =>
-                  setNewCategorySecondaryName(event.target.value)
-                }
+                placeholder="New category name"
+                value={newCategoryName}
+                onChange={(event) => setNewCategoryName(event.target.value)}
               />
-            )}
-          </label>
+              {newCategoryName && (
+                <input
+                  className="inline-create-secondary"
+                  placeholder="Secondary name (optional)"
+                  value={newCategorySecondaryName}
+                  onChange={(event) =>
+                    setNewCategorySecondaryName(event.target.value)
+                  }
+                />
+              )}
+            </div>
+          </div>
           <label>
             Low-stock alert{soldBy === 'weight' ? ` (${unit})` : ''}
             <input

@@ -362,6 +362,10 @@ export function SettingsScreen() {
         ))}
       </div>
 
+      {(tab === 'profile' ||
+        tab === 'general' ||
+        tab === 'printers' ||
+        tab === 'hardware') && (
       <form className="settings-form" onSubmit={(e) => void submit(e)}>
         {tab === 'profile' && (
           <>
@@ -1104,6 +1108,7 @@ export function SettingsScreen() {
           </div>
         )}
       </form>
+      )}
 
       {tab === 'processors' && (
         <div className="settings-form">
@@ -1495,18 +1500,7 @@ export function SettingsScreen() {
         </>
       )}
 
-      {tab === 'staff' && (
-        <>
-          <Explain
-            id="staff-permissions"
-            sentence="Staff permissions choose which parts of the manager each cashier can use."
-          >
-            Owners can always do everything. Cashier permissions let you give
-            access to only the work each person needs.
-          </Explain>
-          <StaffSection />
-        </>
-      )}
+      {tab === 'staff' && <StaffSection />}
     </>
   );
 }

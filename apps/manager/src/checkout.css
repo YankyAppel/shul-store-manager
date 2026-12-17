@@ -1,6 +1,6 @@
 .checkout-layout {
   display: grid;
-  grid-template-columns: 1fr 310px;
+  grid-template-columns: 1fr 340px;
   gap: 20px;
 }
 .checkout-products,
@@ -107,12 +107,21 @@
   text-align: center;
 }
 .settings-form {
-  max-width: 700px;
+  max-width: 860px;
   display: grid;
-  gap: 16px;
+  gap: 20px;
 }
 .settings-form label {
+  display: block;
   font-weight: 650;
+}
+.settings-form label > em {
+  display: block;
+  margin-top: 3px;
+  color: #7d8a83;
+  font-style: normal;
+  font-weight: normal;
+  font-size: 12px;
 }
 .settings-form input:not([type='checkbox']),
 .settings-form textarea,
@@ -124,6 +133,13 @@
   border: 1px solid rgba(5, 11, 8, 0.22);
   border-radius: 7px;
 }
+.settings-form input[type='file'] {
+  width: auto;
+  border: 0;
+  padding: 0;
+  margin-top: 0;
+}
+
 .sales-history {
   position: relative;
 }
