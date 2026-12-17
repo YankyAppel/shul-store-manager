@@ -1160,23 +1160,35 @@ async function priceCart(lines: KioskCartLine[]): Promise<KioskPriceResult> {
   if (!resolved.ok) return resolved.result;
   if (cloudEngine && localDatabase && state.catalog) {
     const settings = localDatabase.getSettings();
-    const quoted = resolved.lines.map((line) => {
+    // Merge lines the same way the charge path does (same product + barcode)
+    // so the displayed total always equals the charged amount.
+    const merged = new Map<string, KioskResolvedLine>();
+    for (const line of resolved.lines) {
+      const key = `${line.productId}::${line.barcodeUsed ?? ''}`;
+      const existing = merged.get(key);
+      if (existing) existing.quantity += line.quantity;
+      else merged.set(key, { ...line });
+    }
+    const mergedLines = [...merged.values()];
+    const quoted = mergedLines.map((line) => {
       const product = state.catalog!.products.find(
         (candidate) => candidate.id === line.productId,
       )!;
       const localProduct = localDatabase!.getProduct(line.productId);
-      const subtotalCents = product.priceCents * line.quantity;
+      const displayed = Math.round(product.priceCents * line.quantity);
       const taxCents = localProduct.taxable
         ? settings.pricesIncludeTax
           ? Math.round(
-              (subtotalCents * settings.taxRateBps) /
-                (10000 + settings.taxRateBps),
+              (displayed * settings.taxRateBps) / (10000 + settings.taxRateBps),
             )
-          : Math.round((subtotalCents * settings.taxRateBps) / 10000)
+          : Math.round((displayed * settings.taxRateBps) / 10000)
         : 0;
+      const subtotalCents = settings.pricesIncludeTax
+        ? displayed - taxCents
+        : displayed;
       const totalCents = settings.pricesIncludeTax
-        ? subtotalCents
-        : subtotalCents + taxCents;
+        ? displayed
+        : displayed + taxCents;
       return {
         productId: line.productId,
         quantity: line.quantity,
