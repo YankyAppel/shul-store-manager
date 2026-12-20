@@ -193,6 +193,8 @@ let imageDirectory = '';
 let backupTimer: ReturnType<typeof setInterval> | null = null;
 let updateInitialTimer: ReturnType<typeof setTimeout> | null = null;
 let updateTimer: ReturnType<typeof setInterval> | null = null;
+let updateReadyToInstall = false;
+let installingUpdate = false;
 let cloudAccount: CloudAccountManager;
 let mailWorker: MailWorker | null = null;
 let cloudWasSyncAllowed = false;
@@ -205,6 +207,7 @@ export const channelRequirements: Record<string, IpcRequirement> = {
   'app:getVersion': 'public',
   'updates:check': 'public',
   'updates:getState': 'public',
+  'updates:install': 'public',
   'kiosk:getSettings': 'owner',
   'kiosk:pairCode': 'owner',
   'kiosk:startDiscovery': 'owner',
@@ -449,7 +452,10 @@ function configureAutoUpdater(
     throw new Error('Update feed URL must use HTTPS');
   }
   autoUpdater.autoDownload = settings.automaticUpdatesEnabled;
-  autoUpdater.autoInstallOnAppQuit = settings.automaticUpdatesEnabled;
+  // Install-on-quit runs non-silently via the before-quit handler: the
+  // per-machine NSIS installer needs elevation, and a silent spawn exits
+  // without ever running the installer (no visible UAC prompt).
+  autoUpdater.autoInstallOnAppQuit = false;
   if (settings.updateFeedUrl) {
     autoUpdater.setFeedURL({
       provider: 'generic',
@@ -469,6 +475,18 @@ async function checkForUpdates(manual: boolean): Promise<UpdateCheckResult> {
       status: 'not_configured',
       availableVersion: null,
       message: 'Update checks are available only in packaged builds.',
+      checkedAt: new Date().toISOString(),
+    });
+  }
+  // Microsoft Store (MSIX) installs are sandboxed: electron-updater can
+  // download the NSIS installer but can never run it from inside the package.
+  // Store updates flow through the Store, not this updater.
+  if (process.windowsStore) {
+    return publishUpdateState({
+      status: 'not_configured',
+      availableVersion: null,
+      message:
+        'This copy of SUMA Manager came from the Microsoft Store — updates install through the Store automatically.',
       checkedAt: new Date().toISOString(),
     });
   }
@@ -517,6 +535,15 @@ async function checkForUpdates(manual: boolean): Promise<UpdateCheckResult> {
 
 function startAutomaticUpdates(): void {
   if (!app.isPackaged) return;
+  if (process.windowsStore) {
+    publishUpdateState({
+      status: 'not_configured',
+      message:
+        'This copy of SUMA Manager came from the Microsoft Store — updates install through the Store automatically.',
+      checkedAt: new Date().toISOString(),
+    });
+    return;
+  }
   try {
     configureAutoUpdater(database.getDeviceSettings());
   } catch (error) {
@@ -557,10 +584,11 @@ autoUpdater.on('update-not-available', () => {
   });
 });
 autoUpdater.on('update-downloaded', (info) => {
+  updateReadyToInstall = true;
   publishUpdateState({
     status: 'downloaded',
     availableVersion: info.version,
-    message: `Version ${info.version} is ready and will install when the app is closed.`,
+    message: `Version ${info.version} is ready — restart and install now, or it will install when the app is closed.`,
     checkedAt: new Date().toISOString(),
   });
 });
@@ -991,6 +1019,12 @@ function registerIpc(): void {
     ...updateState,
     currentVersion: app.getVersion(),
   }));
+  // A per-machine NSIS installer cannot elevate silently on quit, so the
+  // install is run non-silently: the UAC prompt and installer UI can appear.
+  ipcMain.handle('updates:install', () => {
+    if (updateState.status !== 'downloaded') return;
+    autoUpdater.quitAndInstall(false, true);
+  });
   ipcMain.handle('kiosk:getSettings', () => {
     const settings = database.getKioskServerSettings();
     return {
@@ -2642,6 +2676,10 @@ app.on('before-quit', () => {
   if (backupTimer) clearInterval(backupTimer);
   if (updateInitialTimer) clearTimeout(updateInitialTimer);
   if (updateTimer) clearInterval(updateTimer);
+  if (updateReadyToInstall && !installingUpdate) {
+    installingUpdate = true;
+    autoUpdater.quitAndInstall(false, true);
+  }
 });
 app.on('will-quit', () => {
   database?.close();

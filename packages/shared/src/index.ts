@@ -348,6 +348,8 @@ export interface StoreApi {
   };
   updates: {
     check(): Promise<UpdateCheckResult>;
+    /** Restarts the app and runs the downloaded installer (non-silent). */
+    install(): Promise<void>;
     getState(): Promise<UpdateCheckResult>;
     subscribe(listener: (state: UpdateCheckResult) => void): () => void;
   };

@@ -830,6 +830,16 @@ export function SettingsScreen() {
                     <strong>Update ready: </strong>
                   )}
                   {updateResult.message}
+                  {updateResult.status === 'downloaded' && (
+                    <button
+                      type="button"
+                      className="primary"
+                      style={{ marginLeft: '10px' }}
+                      onClick={() => void window.storeApi.updates.install()}
+                    >
+                      Restart and install now
+                    </button>
+                  )}
                   {updateResult.checkedAt && (
                     <small>
                       {' '}
