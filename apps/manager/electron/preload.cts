@@ -43,6 +43,7 @@ const api: StoreApi = {
   },
   updates: {
     check: () => ipcRenderer.invoke('updates:check'),
+    install: () => ipcRenderer.invoke('updates:install'),
     getState: () => ipcRenderer.invoke('updates:getState'),
     subscribe: (listener) => {
       const handler = (

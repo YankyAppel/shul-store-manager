@@ -148,8 +148,13 @@ const discoveredManagers = new Map<string, KioskDiscoveredManager>();
 const DISCOVERY_STALE_MS = 7000;
 
 autoUpdater.autoDownload = true;
-autoUpdater.autoInstallOnAppQuit = true;
+// Install-on-quit runs non-silently via the before-quit handler below: the
+// per-machine NSIS installer needs elevation, and a silent spawn fails with no
+// visible prompt, leaving the downloaded update never installed.
+autoUpdater.autoInstallOnAppQuit = false;
 autoUpdater.channel = KIOSK_UPDATE_CHANNEL;
+let updateReadyToInstall = false;
+let installingUpdate = false;
 
 let updateState: UpdateCheckResult = {
   status: 'not_configured',
@@ -197,6 +202,17 @@ async function checkForUpdates(manual = false): Promise<UpdateCheckResult> {
       checkedAt: new Date().toISOString(),
     });
   }
+  // Microsoft Store (MSIX) installs are sandboxed — Store updates flow through
+  // the Store, not electron-updater.
+  if (process.windowsStore) {
+    return publishUpdateState({
+      status: 'not_configured',
+      availableVersion: null,
+      message:
+        'This copy of SUMA Kiosk came from the Microsoft Store — updates install through the Store automatically.',
+      checkedAt: new Date().toISOString(),
+    });
+  }
 
   try {
     publishUpdateState({
@@ -231,7 +247,7 @@ async function checkForUpdates(manual = false): Promise<UpdateCheckResult> {
 }
 
 function startAutomaticUpdates(): void {
-  if (!app.isPackaged) return;
+  if (!app.isPackaged || process.windowsStore) return;
   try {
     configureAutoUpdater();
   } catch (error) {
@@ -273,6 +289,7 @@ autoUpdater.on('update-not-available', () => {
   });
 });
 autoUpdater.on('update-downloaded', (info) => {
+  updateReadyToInstall = true;
   publishUpdateState({
     status: 'downloaded',
     availableVersion: info.version,
@@ -1751,4 +1768,8 @@ app.on('before-quit', (event) => {
   }
   if (updateInitialTimer) clearTimeout(updateInitialTimer);
   if (updateTimer) clearInterval(updateTimer);
+  if (updateReadyToInstall && !installingUpdate) {
+    installingUpdate = true;
+    autoUpdater.quitAndInstall(false, true);
+  }
 });
