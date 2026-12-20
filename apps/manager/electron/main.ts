@@ -1581,6 +1581,14 @@ function registerIpc(): void {
     const updated = database.updateDeviceSettings(
       deviceSettingsSchema.parse(input),
     );
+    if (!updated.automaticUpdatesEnabled && updateReadyToInstall) {
+      updateReadyToInstall = false;
+      publishUpdateState({
+        message:
+          'Automatic updates are disabled — the downloaded update will not install on its own.',
+        checkedAt: new Date().toISOString(),
+      });
+    }
     if (app.isPackaged) configureAutoUpdater(updated);
     void configureScaleFromSettings();
     if (eslDriver) void eslDriver.applySettings();
