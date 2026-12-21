@@ -68,7 +68,8 @@ describe('gift cards', () => {
     expect(sale.status).toBe('completed');
     expect(sale.payment.method).toBe('gift_card');
     expect(sale.payment.giftCardId).toBe(card.id);
-    expect(sale.payment.giftCardCode).toBe('GC-1');
+    // The spendable code is not exposed on sale reads.
+    expect(sale.payment.giftCardCode ?? null).toBeNull();
 
     const after = store.getGiftCardByCode('GC-1')!;
     // 3 cookies at $3.33, no tax
@@ -120,6 +121,8 @@ describe('gift cards', () => {
           restocked: false,
         },
       ],
+      method: 'external_terminal',
+      terminalReference: 'gift card GC-REF',
       reason: 'Customer changed mind',
     });
     const after = store.getGiftCardByCode('GC-REF')!;

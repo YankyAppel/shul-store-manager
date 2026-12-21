@@ -471,7 +471,7 @@ export class KioskServer {
       }
 
       const giftCardMatch = url.pathname.match(
-        /^\/api\/gift-cards\/([0-9A-Za-z-]{1,50})$/,
+        /^\/api\/gift-cards\/([^/]{1,50})$/,
       );
       if (req.method === 'GET' && giftCardMatch) {
         const card = this.db.getGiftCardByCode(

@@ -974,10 +974,13 @@ function App() {
   }, [state, screen]);
 
   useEffect(() => {
-    if (screen !== 'shopping' || cart.length === 0) return;
+    if (!(screen === 'shopping' && cart.length > 0) && screen !== 'giftcard')
+      return;
     const timer = setTimeout(() => {
       setCart([]);
       setQuote(undefined);
+      setGiftCardCode('');
+      setGiftCard(null);
       setMessage('');
       setScreen('attract');
     }, IDLE_RESET_MS);
@@ -1366,6 +1369,7 @@ function App() {
             giftCard === 'missing' ||
             !giftCard.active ||
             !quote ||
+            quote.totalCents <= 0 ||
             giftCard.balanceCents < quote.totalCents
           }
           onClick={() => void payWithGiftCard()}
@@ -1668,7 +1672,7 @@ function App() {
           <button
             type="button"
             className="secondary wide-button"
-            disabled={!quote || !cart.length}
+            disabled={!quote || !cart.length || quote.totalCents <= 0}
             onClick={openGiftCard}
           >
             Pay with gift card
