@@ -15,6 +15,7 @@ import {
   type StoredImage,
 } from '@shul-store/shared';
 import { CustomerEditorModal } from './customers/CustomerEditorModal';
+import { onPickupOrderForCheckout } from './pickup-order-bus';
 import { formatMoney, formatQuantity } from '../utils/formatters';
 
 const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
@@ -62,6 +63,36 @@ export function CheckoutScreen({
   const [cart, setCart] = useState<CartLine[]>([]);
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
+
+  // Pickup orders sent from the Pickup orders screen load at their
+  // order-time prices so the customer pays the quoted total.
+  useEffect(
+    () =>
+      onPickupOrderForCheckout((order) => {
+        const missing: string[] = [];
+        const lines: CartLine[] = [];
+        for (const item of order.items) {
+          const product = products.find((p) => p.id === item.productId);
+          if (!product) {
+            missing.push(item.name);
+            continue;
+          }
+          lines.push({
+            product,
+            quantity: item.quantity,
+            barcodeUsed: null,
+            priceOverrideCents: item.unitPriceCents,
+          });
+        }
+        setCart(lines);
+        setError(
+          missing.length
+            ? `Order #${order.orderNumber}: not in the catalog: ${missing.join(', ')} — add them manually.`
+            : `Order #${order.orderNumber} loaded — charge ${order.customerName} when they pay.`,
+        );
+      }),
+    [products],
+  );
   const [payment, setPayment] = useState<
     | 'cash'
     | 'external_terminal'

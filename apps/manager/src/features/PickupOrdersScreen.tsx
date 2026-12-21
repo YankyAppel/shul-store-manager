@@ -15,7 +15,11 @@ const messageFrom = (error: unknown) =>
  * Online pickup orders placed on the store's public ordering page.
  * The cashier rings the order up normally at pickup and marks it picked up.
  */
-export function PickupOrdersScreen() {
+export function PickupOrdersScreen({
+  onSendToRegister,
+}: {
+  onSendToRegister(order: PickupOrder): void;
+}) {
   const [orders, setOrders] = useState<PickupOrder[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -101,6 +105,13 @@ export function PickupOrdersScreen() {
             </tbody>
           </table>
           <div className="row">
+            <button
+              type="button"
+              disabled={busy === order.id}
+              onClick={() => onSendToRegister(order)}
+            >
+              Send to register
+            </button>
             {order.status === 'pending' && (
               <button
                 type="button"
@@ -126,8 +137,8 @@ export function PickupOrdersScreen() {
             </button>
           </div>
           <p className="muted">
-            Ring the items up in Checkout when the customer arrives — the order
-            total above is what to charge.
+            “Send to register” loads the items into Checkout at their order
+            prices — charge the order total above when the customer pays.
           </p>
         </div>
       ))}

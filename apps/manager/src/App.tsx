@@ -24,6 +24,7 @@ import { KioskScreen } from './features/KioskScreen';
 import { CustomersScreen } from './features/customers/CustomersScreen';
 import { GiftCardsScreen } from './features/GiftCardsScreen';
 import { PickupOrdersScreen } from './features/PickupOrdersScreen';
+import { sendPickupOrderToCheckout } from './features/pickup-order-bus';
 import { ReportsScreen } from './features/ReportsScreen';
 import { VendorsScreen } from './features/vendors/VendorsScreen';
 import {
@@ -164,7 +165,7 @@ export function App() {
   useEffect(() => {
     if (
       !can(
-        view === 'checkout'
+        view === 'checkout' || view === 'pickup'
           ? 'checkout'
           : view === 'products' || view === 'categories'
             ? 'products.edit'
@@ -667,7 +668,14 @@ export function App() {
           />
         )}
         {view === 'giftcards' && <GiftCardsScreen />}
-        {view === 'pickup' && <PickupOrdersScreen />}
+        {view === 'pickup' && (
+          <PickupOrdersScreen
+            onSendToRegister={(order) => {
+              sendPickupOrderToCheckout(order);
+              setView('checkout');
+            }}
+          />
+        )}
         {view === 'sales' && (
           <SalesHistory onViewCustomer={handleNavigateToCustomer} />
         )}

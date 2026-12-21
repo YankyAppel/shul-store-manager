@@ -417,6 +417,10 @@ export const channelRequirements: Record<string, IpcRequirement> = {
   'staff:setIdleLock': 'owner',
 };
 
+/** Channels polled in the background — they must not count as staff
+ * activity, or the idle lock would never engage at an unattended register. */
+const backgroundChannels = new Set(['pickupOrders:list']);
+
 const ipcMain = {
   handle(
     channel: string,
@@ -431,7 +435,7 @@ const ipcMain = {
       if (channel.startsWith('auth:')) session?.touch();
       else {
         session.authorize(requirement);
-        session.touch();
+        if (!backgroundChannels.has(channel)) session.touch();
       }
       return listener(event, ...args);
     });
@@ -908,7 +912,10 @@ async function createWindow(): Promise<void> {
     },
   });
   mainWindow = window;
-  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://')) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
   window.webContents.on('will-navigate', (event, url) => {
     const developmentUrl = process.env.VITE_DEV_SERVER_URL;
     if (!developmentUrl || !url.startsWith(developmentUrl))

@@ -82,6 +82,12 @@ function initial(): Stored {
   };
 }
 
+class SessionExpiredError extends Error {
+  constructor() {
+    super('Your session expired. Please sign in again.');
+  }
+}
+
 export class CloudAccountManager {
   private stored: Stored = initial();
   private readonly listeners = new Set<(state: CloudAccountState) => void>();
@@ -261,9 +267,16 @@ export class CloudAccountManager {
     if (forceRefresh || (this.stored.expiresAt ?? 0) - Date.now() < 60_000) {
       try {
         await this.refreshToken();
-      } catch {
-        await this.signOut();
-        throw new Error('Your session expired. Please sign in again.');
+      } catch (cause) {
+        // Only an explicit auth rejection ends the session — a network
+        // failure must not sign the register out while it is offline.
+        if (cause instanceof SessionExpiredError) {
+          await this.signOut();
+          throw new Error('Your session expired. Please sign in again.');
+        }
+        throw cause instanceof Error
+          ? cause
+          : new Error('Could not refresh the session.');
       }
     }
     if (!this.stored.accessToken) throw new Error('Please sign in first.');
@@ -421,24 +434,27 @@ export class CloudAccountManager {
     await this.fetchEntitlement();
   }
   private async refreshToken(): Promise<void> {
-    if (!this.stored.refreshToken)
-      throw new Error('Your session expired. Please sign in again.');
+    if (!this.stored.refreshToken) throw new SessionExpiredError();
     if (this.refreshPromise) return this.refreshPromise;
     this.refreshPromise = (async () => {
       const config = await this.getSupabaseConfig();
-      const response = await this.fetchImpl(
-        `${config.supabaseUrl}/auth/v1/token?grant_type=refresh_token`,
-        {
-          method: 'POST',
-          headers: {
-            apikey: config.supabaseAnonKey,
-            'Content-Type': 'application/json',
+      let response: Response;
+      try {
+        response = await this.fetchImpl(
+          `${config.supabaseUrl}/auth/v1/token?grant_type=refresh_token`,
+          {
+            method: 'POST',
+            headers: {
+              apikey: config.supabaseAnonKey,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ refresh_token: this.stored.refreshToken }),
           },
-          body: JSON.stringify({ refresh_token: this.stored.refreshToken }),
-        },
-      );
-      if (!response.ok)
-        throw new Error('Your session expired. Please sign in again.');
+        );
+      } catch {
+        throw new Error('Could not reach the server to refresh the session.');
+      }
+      if (!response.ok) throw new SessionExpiredError();
       const value = (await response.json()) as {
         access_token: string;
         refresh_token?: string;
