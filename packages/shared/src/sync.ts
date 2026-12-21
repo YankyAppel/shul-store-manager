@@ -30,6 +30,8 @@ export const syncEntityTypeSchema = z.enum([
   'payment_transaction',
   'kiosk',
   'audit_event',
+  'gift_card',
+  'gift_card_movement',
 ]);
 export type SyncEntityType = z.infer<typeof syncEntityTypeSchema>;
 
@@ -193,12 +195,20 @@ export type SaleItemPayload = z.infer<typeof saleItemPayloadSchema>;
 /** Present only for cash / external_terminal sales (account sales carry no row). */
 export const salePaymentPayloadSchema = z
   .object({
-    method: z.enum(['cash', 'external_terminal', 'snap_ebt', 'wic']),
+    method: z.enum([
+      'cash',
+      'external_terminal',
+      'snap_ebt',
+      'wic',
+      'gift_card',
+    ]),
     amountCents: nonNegativeCents,
     cashReceivedCents: nonNegativeCents.nullable(),
     changeDueCents: cents.nullable(),
     terminalReference: z.string().nullable(),
     externalApproved: z.boolean().nullable(),
+    giftCardId: uuidString.nullable().optional(),
+    giftCardCode: z.string().nullable().optional(),
   })
   .nullable();
 export type SalePaymentPayload = z.infer<typeof salePaymentPayloadSchema>;
@@ -371,6 +381,34 @@ export const kioskPayloadSchema = z.object({
 });
 export type KioskPayload = z.infer<typeof kioskPayloadSchema>;
 
+/** Gift cards carry no balance field: the balance is derived as the sum of
+ * gift_card_movements, so concurrent loads/redemptions on different registers
+ * always converge. */
+export const giftCardPayloadSchema = z.object({
+  id: uuidString,
+  code: z.string().min(1).max(50),
+  active: z.boolean(),
+  note: z.string().nullable(),
+  customerId: uuidString.nullable(),
+  createdAt: isoString,
+  updatedAt: isoString,
+});
+export type GiftCardPayload = z.infer<typeof giftCardPayloadSchema>;
+
+export const giftCardMovementPayloadSchema = z.object({
+  id: uuidString,
+  operationId: uuidString,
+  giftCardId: uuidString,
+  kind: z.enum(['load', 'redemption', 'adjustment']),
+  amountCents: cents.refine((v) => v !== 0),
+  saleId: uuidString.nullable(),
+  notes: z.string().nullable(),
+  createdAt: isoString,
+});
+export type GiftCardMovementPayload = z.infer<
+  typeof giftCardMovementPayloadSchema
+>;
+
 export const auditEventPayloadSchema = z.object({
   id: uuidString,
   eventType: z.string().min(1).max(100),
@@ -441,6 +479,16 @@ export const cloudPayloadSchema = z.discriminatedUnion('entityType', [
     entityId: uuidString,
     payload: auditEventPayloadSchema,
   }),
+  z.object({
+    entityType: z.literal('gift_card'),
+    entityId: uuidString,
+    payload: giftCardPayloadSchema,
+  }),
+  z.object({
+    entityType: z.literal('gift_card_movement'),
+    entityId: uuidString,
+    payload: giftCardMovementPayloadSchema,
+  }),
 ]);
 export type CloudPayload = z.infer<typeof cloudPayloadSchema>;
 
@@ -451,6 +499,7 @@ export const syncOperationFor = (entityType: SyncEntityType): SyncOperation => {
     case 'customer':
     case 'settings':
     case 'kiosk':
+    case 'gift_card':
       return 'upsert';
     default:
       return 'append';

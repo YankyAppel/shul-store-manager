@@ -405,6 +405,15 @@ input {
   font-size: 1.2rem;
 }
 
+.gift-card-input {
+  width: min(560px, 90%);
+  padding: 16px 20px;
+  font-size: 1.6rem;
+  text-align: center;
+  letter-spacing: 0.05em;
+  margin-bottom: 14px;
+}
+
 .error-message {
   color: #87352a;
   font-weight: 700;

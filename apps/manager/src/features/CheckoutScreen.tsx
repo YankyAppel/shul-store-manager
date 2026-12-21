@@ -69,7 +69,12 @@ export function CheckoutScreen({
     | 'integrated_card'
     | 'snap_ebt'
     | 'wic'
+    | 'gift_card'
     | null
+  >(null);
+  const [giftCardCode, setGiftCardCode] = useState('');
+  const [giftCard, setGiftCard] = useState<
+    import('@shul-store/shared').GiftCard | null | 'missing'
   >(null);
   const [weighTarget, setWeighTarget] = useState<{
     product: Product;
@@ -477,6 +482,13 @@ export function CheckoutScreen({
       } else if (payment === 'integrated_card') {
         if (!chargeReference) return;
         paymentInput = { method: 'integrated_card', chargeReference };
+      } else if (payment === 'gift_card') {
+        const code = giftCardCode.trim();
+        if (!code) {
+          setError('Enter a gift card code.');
+          return;
+        }
+        paymentInput = { method: 'gift_card', code };
       } else if (payment === 'snap_ebt' || payment === 'wic') {
         if (benefitEligibleCents <= 0) {
           setError(
@@ -975,6 +987,22 @@ export function CheckoutScreen({
               Put on account
             </button>
 
+            <button
+              disabled={!cart.length || insufficient || isZeroTotal}
+              title={
+                isZeroTotal
+                  ? 'Gift card tender is not available for $0.00 sales'
+                  : ''
+              }
+              onClick={() => {
+                setGiftCardCode('');
+                setGiftCard(null);
+                setPayment('gift_card');
+              }}
+            >
+              Gift card
+            </button>
+
             {settings?.snapAccepted && (
               <button
                 disabled={!cart.length || insufficient}
@@ -1084,6 +1112,73 @@ export function CheckoutScreen({
               </button>
               <button onClick={() => setPayment(null)}>Back</button>
             </div>
+          </div>
+        ) : payment === 'gift_card' ? (
+          <div className="pay-box">
+            <h4>Gift card</h4>
+            <p>
+              Amount due: <b>{money(totals?.totalCents ?? 0)}</b>
+            </p>
+            <label>
+              Gift card code
+              <input
+                value={giftCardCode}
+                autoFocus
+                onChange={(e) => {
+                  setGiftCardCode(e.target.value);
+                  setGiftCard(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && giftCardCode.trim()) {
+                    void window.storeApi.giftCards
+                      .lookupByCode(giftCardCode.trim())
+                      .then((card) => setGiftCard(card ?? 'missing'))
+                      .catch(() => setGiftCard('missing'));
+                  }
+                }}
+                placeholder="Scan or type the card code"
+              />
+            </label>
+            <button
+              type="button"
+              disabled={!giftCardCode.trim()}
+              onClick={() =>
+                void window.storeApi.giftCards
+                  .lookupByCode(giftCardCode.trim())
+                  .then((card) => setGiftCard(card ?? 'missing'))
+                  .catch(() => setGiftCard('missing'))
+              }
+            >
+              Check balance
+            </button>
+            {giftCard === 'missing' && (
+              <p className="alert">No gift card found with that code.</p>
+            )}
+            {giftCard && giftCard !== 'missing' && (
+              <p style={{ fontSize: '13px' }}>
+                Balance: <b>{money(giftCard.balanceCents)}</b>
+                {!giftCard.active && ' — card is deactivated'}
+                {giftCard.active &&
+                  giftCard.balanceCents < (totals?.totalCents ?? 0) &&
+                  ' — not enough to cover this sale'}
+              </p>
+            )}
+            <button
+              className="primary"
+              disabled={
+                completing ||
+                !giftCard ||
+                giftCard === 'missing' ||
+                !giftCard.active ||
+                giftCard.balanceCents < (totals?.totalCents ?? 0)
+              }
+              onClick={() => void complete()}
+            >
+              {completing ? 'Processing…' : 'Charge gift card'}
+            </button>
+            <button disabled={completing} onClick={() => setPayment(null)}>
+              Back
+            </button>
           </div>
         ) : payment === 'cash' ? (
           <div className="pay-box">

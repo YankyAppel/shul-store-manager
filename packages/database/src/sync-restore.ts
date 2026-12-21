@@ -4,6 +4,8 @@ import type {
   AccountPaymentPayload,
   AuditEventPayload,
   CategoryPayload,
+  GiftCardMovementPayload,
+  GiftCardPayload,
   CloudPayload,
   CustomerPayload,
   InventoryMovementPayload,
@@ -33,6 +35,8 @@ export interface RestoreCounts {
   auditEvents: number;
   kiosks: number;
   refunds: number;
+  giftCards: number;
+  giftCardMovements: number;
 }
 
 export interface RestoreOutcome {
@@ -76,6 +80,8 @@ export function isBusinessDataEmpty(connection: SqliteDatabase): boolean {
     'account_payments',
     'inventory_movements',
     'customer_ledger',
+    'gift_cards',
+    'gift_card_movements',
   ];
   for (const table of tables) {
     const row = connection
@@ -106,6 +112,8 @@ export function hasBusinessRows(connection: SqliteDatabase): boolean {
     'customer_ledger',
     'payment_transactions',
     'kiosks',
+    'gift_cards',
+    'gift_card_movements',
   ];
   for (const table of tables) {
     const exists = connection
@@ -575,13 +583,17 @@ function applySale(connection: SqliteDatabase, payload: SalePayload): void {
 
   if (payload.payment) {
     const payment = payload.payment;
-    if (payment.method === 'cash' || payment.method === 'external_terminal') {
+    if (
+      payment.method === 'cash' ||
+      payment.method === 'external_terminal' ||
+      payment.method === 'gift_card'
+    ) {
       connection
         .prepare(
           `INSERT INTO payments
             (id, sale_id, method, amount_cents, cash_received_cents, change_due_cents,
-             terminal_reference, external_approved, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+             terminal_reference, external_approved, gift_card_id, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(id) DO NOTHING`,
         )
         .run(
@@ -597,6 +609,7 @@ function applySale(connection: SqliteDatabase, payload: SalePayload): void {
             : payment.externalApproved
               ? 1
               : 0,
+          payment.method === 'gift_card' ? (payment.giftCardId ?? null) : null,
           payload.createdAt,
         );
     }
@@ -866,6 +879,64 @@ function applyAuditEvent(
     );
 }
 
+function applyGiftCard(
+  connection: SqliteDatabase,
+  payload: GiftCardPayload,
+): void {
+  connection
+    .prepare(
+      `INSERT INTO gift_cards
+        (id, code, balance_cents, active, note, customer_id, created_at, updated_at)
+       VALUES (?, ?, 0, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         active = excluded.active,
+         note = excluded.note,
+         customer_id = excluded.customer_id,
+         updated_at = excluded.updated_at`,
+    )
+    .run(
+      payload.id,
+      payload.code,
+      payload.active ? 1 : 0,
+      payload.note,
+      payload.customerId,
+      payload.createdAt,
+      payload.updatedAt,
+    );
+}
+
+function applyGiftCardMovement(
+  connection: SqliteDatabase,
+  payload: GiftCardMovementPayload,
+): void {
+  connection
+    .prepare(
+      `INSERT INTO gift_card_movements
+        (id, operation_id, gift_card_id, kind, amount_cents, sale_id, notes, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(operation_id) DO NOTHING`,
+    )
+    .run(
+      payload.id,
+      payload.operationId,
+      payload.giftCardId,
+      payload.kind,
+      payload.amountCents,
+      payload.saleId,
+      payload.notes,
+      payload.createdAt,
+    );
+  // Balance is derived = SUM(movements); converge after each applied movement.
+  connection
+    .prepare(
+      `UPDATE gift_cards SET
+         balance_cents = (SELECT COALESCE(SUM(amount_cents), 0) FROM gift_card_movements WHERE gift_card_id = ?),
+         updated_at = ?
+       WHERE id = ?`,
+    )
+    .run(payload.giftCardId, payload.createdAt, payload.giftCardId);
+}
+
 export function applyOne(
   connection: SqliteDatabase,
   event: ValidatedRestoreEvent,
@@ -928,6 +999,17 @@ export function applyOne(
       );
       counts.kiosks += 1;
       break;
+    case 'gift_card':
+      applyGiftCard(connection, event.payload as GiftCardPayload);
+      counts.giftCards += 1;
+      break;
+    case 'gift_card_movement':
+      applyGiftCardMovement(
+        connection,
+        event.payload as GiftCardMovementPayload,
+      );
+      counts.giftCardMovements += 1;
+      break;
     case 'audit_event':
       applyAuditEvent(connection, event.payload as AuditEventPayload);
       counts.auditEvents += 1;
@@ -957,6 +1039,8 @@ export function restoreFromEvents(
     inventoryMovements: 0,
     ledgerEntries: 0,
     auditEvents: 0,
+    giftCards: 0,
+    giftCardMovements: 0,
     kiosks: 0,
     refunds: 0,
   };

@@ -44,6 +44,8 @@ import {
   dailyReportInputSchema,
   dailyReportPrintInputSchema,
   deviceSettingsSchema,
+  giftCardCreateInputSchema,
+  giftCardMovementInputSchema,
   inventoryMovementInputSchema,
   buyingListLineUpdateSchema,
   productVendorLinksSchema,
@@ -332,6 +334,13 @@ export const channelRequirements: Record<string, IpcRequirement> = {
   'customers:getLedger': 'customers.manage',
   'customers:getStatement': 'customers.manage',
   'customers:printStatement': 'customers.manage',
+  'giftCards:list': 'customers.manage',
+  'giftCards:movements': 'customers.manage',
+  'giftCards:create': 'customers.manage',
+  'giftCards:load': 'customers.manage',
+  'giftCards:adjust': 'customers.manage',
+  'giftCards:setActive': 'customers.manage',
+  'giftCards:lookupByCode': 'checkout',
   'accountPayments:record': 'account_payments',
   'accountPayments:list': 'account_payments',
   'accountPayments:get': 'account_payments',
@@ -1942,6 +1951,35 @@ function registerIpc(): void {
   );
   ipcMain.handle('customers:printStatement', (_event, statementData) =>
     printStatement(customerStatementDataSchema.parse(statementData)),
+  );
+
+  // Gift Cards
+  ipcMain.handle('giftCards:list', () => database.listGiftCards());
+  ipcMain.handle('giftCards:movements', (_event, giftCardId) =>
+    database.listGiftCardMovements(idSchema.parse(giftCardId)),
+  );
+  ipcMain.handle('giftCards:create', (_event, input) =>
+    database.createGiftCard(giftCardCreateInputSchema.parse(input)),
+  );
+  ipcMain.handle('giftCards:load', (_event, id, input) =>
+    database.recordGiftCardMovement(
+      idSchema.parse(id),
+      'load',
+      giftCardMovementInputSchema.parse(input),
+    ),
+  );
+  ipcMain.handle('giftCards:adjust', (_event, id, input) =>
+    database.recordGiftCardMovement(
+      idSchema.parse(id),
+      'adjustment',
+      giftCardMovementInputSchema.parse(input),
+    ),
+  );
+  ipcMain.handle('giftCards:setActive', (_event, id, active) =>
+    database.setGiftCardActive(idSchema.parse(id), z.boolean().parse(active)),
+  );
+  ipcMain.handle('giftCards:lookupByCode', (_event, code) =>
+    database.getGiftCardByCode(z.string().trim().min(1).max(50).parse(code)),
   );
 
   // Account Payments

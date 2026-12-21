@@ -23,6 +23,8 @@ function tenderLabel(method: string): string {
       return 'SNAP/EBT';
     case 'wic':
       return 'WIC';
+    case 'gift_card':
+      return 'Gift card';
     default:
       return 'Charged to Account';
   }

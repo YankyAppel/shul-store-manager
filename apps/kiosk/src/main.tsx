@@ -28,6 +28,7 @@ const ADMIN_PIN_LENGTH = 12;
 type Screen =
   | 'attract'
   | 'shopping'
+  | 'giftcard'
   | 'paying'
   | 'approved'
   | 'declined'
@@ -1119,7 +1120,14 @@ function App() {
     );
   }
 
-  const [payingMethod, setPayingMethod] = useState<'card' | 'benefit'>('card');
+  const [payingMethod, setPayingMethod] = useState<
+    'card' | 'benefit' | 'giftcard'
+  >('card');
+  const [giftCardCode, setGiftCardCode] = useState('');
+  const [giftCard, setGiftCard] = useState<
+    { code: string; active: boolean; balanceCents: number } | 'missing' | null
+  >(null);
+  const [giftCardBusy, setGiftCardBusy] = useState(false);
 
   async function pay() {
     if (!cart.length) return;
@@ -1137,6 +1145,50 @@ function App() {
     setMessage('');
     const result = await window.kioskApi.benefitCharge(cart, method);
     await handleChargeResult(result, true);
+  }
+
+  function openGiftCard() {
+    setGiftCardCode('');
+    setGiftCard(null);
+    setMessage('');
+    setScreen('giftcard');
+  }
+
+  async function checkGiftCard() {
+    const code = giftCardCode.trim();
+    if (!code || giftCardBusy) return;
+    setGiftCardBusy(true);
+    setMessage('');
+    try {
+      const result = await window.kioskApi.giftCardLookup(code);
+      if (result.ok) setGiftCard(result.card);
+      else {
+        setGiftCard('missing');
+        setMessage(
+          result.code === 'not-found'
+            ? 'No gift card found with that code.'
+            : result.message,
+        );
+      }
+    } finally {
+      setGiftCardBusy(false);
+    }
+  }
+
+  async function payWithGiftCard() {
+    if (!cart.length || !giftCard || giftCard === 'missing') return;
+    setPayingMethod('giftcard');
+    setScreen('paying');
+    setMessage('');
+    const result = await window.kioskApi.giftCardCharge(cart, giftCard.code);
+    if (!result.ok && result.code === 'error') {
+      // Balance/conflict failures belong back on the gift-card screen.
+      setMessage(result.message);
+      setGiftCard(null);
+      setScreen('giftcard');
+      return;
+    }
+    await handleChargeResult(result);
   }
 
   async function handleChargeResult(
@@ -1264,6 +1316,69 @@ function App() {
             Start a new purchase
           </button>
         )}
+      </main>
+    );
+  if (screen === 'giftcard')
+    return (
+      <main className="center-screen">
+        <h1>Pay with a gift card</h1>
+        <p>Scan or type the card code.</p>
+        <input
+          className="gift-card-input"
+          autoFocus
+          value={giftCardCode}
+          placeholder="0000-0000-0000"
+          onChange={(event) => {
+            setGiftCardCode(event.target.value);
+            setGiftCard(null);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') void checkGiftCard();
+          }}
+        />
+        <button
+          type="button"
+          className="secondary wide-button"
+          disabled={!giftCardCode.trim() || giftCardBusy}
+          onClick={() => void checkGiftCard()}
+        >
+          Check balance
+        </button>
+        {giftCard === 'missing' && (
+          <p className="error-message">No gift card found with that code.</p>
+        )}
+        {giftCard && giftCard !== 'missing' && (
+          <p>
+            Balance: <strong>{money(giftCard.balanceCents)}</strong>
+            {!giftCard.active && ' — this card is deactivated'}
+            {giftCard.active &&
+              quote &&
+              giftCard.balanceCents < quote.totalCents &&
+              ' — not enough for this order'}
+          </p>
+        )}
+        {message && <p className="error-message">{message}</p>}
+        <button
+          type="button"
+          className="primary pay-button"
+          disabled={
+            !giftCard ||
+            giftCard === 'missing' ||
+            !giftCard.active ||
+            !quote ||
+            giftCard.balanceCents < quote.totalCents
+          }
+          onClick={() => void payWithGiftCard()}
+        >
+          Pay {quote ? money(quote.totalCents) : ''} with gift card
+        </button>
+        <button
+          type="button"
+          className="secondary wide-button"
+          onClick={() => setScreen('shopping')}
+        >
+          Back
+        </button>
       </main>
     );
   if (screen === 'paying')
@@ -1549,6 +1664,14 @@ function App() {
             onClick={() => void pay()}
           >
             Pay with card
+          </button>
+          <button
+            type="button"
+            className="secondary wide-button"
+            disabled={!quote || !cart.length}
+            onClick={openGiftCard}
+          >
+            Pay with gift card
           </button>
           {state.catalog?.snapAccepted && (
             <button

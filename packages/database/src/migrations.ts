@@ -1565,6 +1565,68 @@ export const migrations: Migration[] = [
       ALTER TABLE payment_transactions ADD COLUMN authorized_amount_cents INTEGER CHECK (authorized_amount_cents IS NULL OR authorized_amount_cents >= 0);
     `,
   },
+  {
+    version: 37,
+    name: 'gift_cards',
+    sql: `
+      CREATE TABLE gift_cards (
+        id TEXT PRIMARY KEY,
+        code TEXT NOT NULL UNIQUE,
+        balance_cents INTEGER NOT NULL DEFAULT 0 CHECK (balance_cents >= 0),
+        active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+        note TEXT,
+        customer_id TEXT REFERENCES customers(id) ON DELETE RESTRICT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX gift_cards_code_idx ON gift_cards(code);
+
+      -- Balance is derived as the sum of movements, so concurrent
+      -- loads/redemptions on different registers always converge.
+      CREATE TABLE gift_card_movements (
+        id TEXT PRIMARY KEY,
+        operation_id TEXT NOT NULL UNIQUE,
+        gift_card_id TEXT NOT NULL REFERENCES gift_cards(id) ON DELETE RESTRICT,
+        kind TEXT NOT NULL CHECK (kind IN ('load','redemption','adjustment')),
+        amount_cents INTEGER NOT NULL CHECK (amount_cents <> 0),
+        sale_id TEXT REFERENCES sales(id) ON DELETE RESTRICT,
+        notes TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX gift_card_movements_card_idx ON gift_card_movements(gift_card_id, created_at);
+      CREATE INDEX gift_card_movements_sale_idx ON gift_card_movements(sale_id);
+      CREATE TRIGGER gift_card_movements_no_update
+      BEFORE UPDATE ON gift_card_movements BEGIN
+        SELECT RAISE(ABORT, 'Gift card movements are append-only');
+      END;
+      CREATE TRIGGER gift_card_movements_no_delete
+      BEFORE DELETE ON gift_card_movements BEGIN
+        SELECT RAISE(ABORT, 'Gift card movements are append-only');
+      END;
+
+      -- Rebuild payments to accept the 'gift_card' method.
+      CREATE TABLE payments_new (
+        id TEXT PRIMARY KEY, sale_id TEXT NOT NULL UNIQUE REFERENCES sales(id) ON DELETE RESTRICT,
+        method TEXT NOT NULL CHECK (method IN ('cash','external_terminal','gift_card')),
+        amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
+        cash_received_cents INTEGER, change_due_cents INTEGER,
+        terminal_reference TEXT, external_approved INTEGER CHECK (external_approved IN (0,1)),
+        gift_card_id TEXT REFERENCES gift_cards(id) ON DELETE RESTRICT,
+        created_at TEXT NOT NULL,
+        CHECK ((method='cash' AND cash_received_cents >= amount_cents AND change_due_cents = cash_received_cents - amount_cents AND terminal_reference IS NULL AND external_approved IS NULL AND gift_card_id IS NULL)
+          OR (method='external_terminal' AND cash_received_cents IS NULL AND change_due_cents IS NULL AND external_approved=1 AND gift_card_id IS NULL)
+          OR (method='gift_card' AND cash_received_cents IS NULL AND change_due_cents IS NULL AND terminal_reference IS NULL AND external_approved IS NULL AND gift_card_id IS NOT NULL))
+      );
+      INSERT INTO payments_new
+        (id, sale_id, method, amount_cents, cash_received_cents, change_due_cents,
+         terminal_reference, external_approved, gift_card_id, created_at)
+      SELECT id, sale_id, method, amount_cents, cash_received_cents, change_due_cents,
+        terminal_reference, external_approved, NULL, created_at
+      FROM payments;
+      DROP TABLE payments;
+      ALTER TABLE payments_new RENAME TO payments;
+    `,
+  },
 ];
 export function runMigrations(db: SqliteDatabase): void {
   db.pragma('foreign_keys = ON');

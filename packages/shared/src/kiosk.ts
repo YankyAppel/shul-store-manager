@@ -43,6 +43,13 @@ export const kioskBenefitRequestSchema = z
     lines: z.array(chargeLine).min(1).max(500),
   })
   .strict();
+export const kioskGiftCardChargeRequestSchema = z
+  .object({
+    code: z.string().trim().min(1).max(50),
+    completionKey: z.string().uuid(),
+    lines: z.array(chargeLine).min(1).max(500),
+  })
+  .strict();
 export const kioskAdminVerifyRequestSchema = z
   .object({ pin: z.string().regex(/^\d{4,12}$/) })
   .strict();

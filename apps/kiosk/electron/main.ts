@@ -51,6 +51,7 @@ import {
   type KioskChargeResult,
   type KioskConnection,
   type KioskDiscoveredManager,
+  type KioskGiftCardLookup,
   type KioskInFlightCharge,
   type KioskMainHandlers,
   type KioskPairInput,
@@ -1377,6 +1378,147 @@ async function benefitCharge(
   }
 }
 
+async function giftCardLookup(code: string): Promise<KioskGiftCardLookup> {
+  const clean = code.trim();
+  if (!clean) return { ok: false, code: 'error', message: 'Enter a code.' };
+  if (cloudEngine && localDatabase) {
+    const card = localDatabase.getGiftCardByCode(clean);
+    if (!card)
+      return {
+        ok: false,
+        code: 'not-found',
+        message: 'No gift card found with that code.',
+      };
+    return {
+      ok: true,
+      card: {
+        code: card.code,
+        active: card.active,
+        balanceCents: card.balanceCents,
+      },
+    };
+  }
+  try {
+    const response = await request(
+      `/api/gift-cards/${encodeURIComponent(clean)}`,
+      { method: 'GET' },
+    );
+    if (response.status === 404)
+      return {
+        ok: false,
+        code: 'not-found',
+        message: 'No gift card found with that code.',
+      };
+    if (!response.ok)
+      return {
+        ok: false,
+        code: 'error',
+        message: await responseError(response),
+      };
+    const card = (await response.json()) as {
+      code: string;
+      active: boolean;
+      balanceCents: number;
+    };
+    return { ok: true, card };
+  } catch (error) {
+    if (error instanceof RevokedError)
+      return { ok: false, code: 'revoked', message: error.message };
+    return {
+      ok: false,
+      code: 'manager-unreachable',
+      message: 'The manager cannot be reached.',
+    };
+  }
+}
+
+let pendingGiftCard: { signature: string; completionKey: string } | null = null;
+
+async function giftCardCharge(
+  lines: KioskCartLine[],
+  code: string,
+): Promise<KioskChargeResult> {
+  const canStart = refuseKioskCharge(state.inFlightCharge);
+  if (!canStart.ok) return canStart;
+  const resolved = resolveLines(lines);
+  if (!resolved.ok)
+    return {
+      ok: false,
+      code: resolved.result.code,
+      message: resolved.result.message,
+    };
+  // Reuse one completion key per cart+code so a retry after a lost
+  // response replays the same sale instead of double-debiting the card.
+  const signature = JSON.stringify({
+    code: code.trim(),
+    lines: resolved.lines,
+  });
+  if (pendingGiftCard?.signature !== signature) {
+    pendingGiftCard = { signature, completionKey: randomUUID() };
+  }
+  const completionKey = pendingGiftCard.completionKey;
+  if (cloudEngine && localDatabase) {
+    try {
+      const sale = localDatabase.completeSale(
+        {
+          completionKey,
+          lines: resolved.lines,
+          payment: { method: 'gift_card', code: code.trim() },
+        },
+        undefined,
+        state.kioskId,
+      );
+      const outcome = kioskChargeOutcomeSchema.parse({
+        status: 'approved',
+        chargeReference: randomUUID(),
+        totalCents: sale.totalCents,
+        receiptNumber: sale.receiptNumber,
+      });
+      pendingGiftCard = null;
+      return { ok: true, outcome };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Sale failed.';
+      return { ok: false, code: 'error', message };
+    }
+  }
+  try {
+    const response = await request('/api/gift-card-charges', {
+      method: 'POST',
+      body: JSON.stringify({
+        code: code.trim(),
+        completionKey,
+        lines: resolved.lines,
+      }),
+    });
+    if (!response.ok)
+      return {
+        ok: false,
+        code: 'error',
+        message: await responseError(response),
+      };
+    const body = (await response.json()) as {
+      totalCents: number;
+      receiptNumber?: string;
+    };
+    const outcome = kioskChargeOutcomeSchema.parse({
+      status: 'approved',
+      chargeReference: randomUUID(),
+      totalCents: body.totalCents,
+      receiptNumber: body.receiptNumber,
+    });
+    pendingGiftCard = null;
+    return { ok: true, outcome };
+  } catch (error) {
+    if (error instanceof RevokedError)
+      return { ok: false, code: 'revoked', message: error.message };
+    return {
+      ok: false,
+      code: 'manager-unreachable',
+      message: 'The manager cannot be reached.',
+    };
+  }
+}
+
 async function charge(lines: KioskCartLine[]): Promise<KioskChargeResult> {
   const canStart = refuseKioskCharge(state.inFlightCharge);
   if (!canStart.ok) return canStart;
@@ -1609,6 +1751,8 @@ function registerIpc(): void {
       app.quit();
     },
     benefitCharge,
+    giftCardLookup,
+    giftCardCharge,
     scaleGetStatus: async () => scaleStatus,
     scaleReadWeight: async () => scaleReader?.lastReading() ?? null,
     scaleStart: async () => {
@@ -1677,6 +1821,14 @@ function registerIpc(): void {
     'kiosk:benefitCharge',
     (_event, lines: KioskCartLine[], method: 'snap_ebt' | 'wic') =>
       handlers.benefitCharge(lines, method),
+  );
+  ipcMain.handle('kiosk:giftCardLookup', (_event, code: string) =>
+    handlers.giftCardLookup(code),
+  );
+  ipcMain.handle(
+    'kiosk:giftCardCharge',
+    (_event, lines: KioskCartLine[], code: string) =>
+      handlers.giftCardCharge(lines, code),
   );
   ipcMain.handle('kiosk:verifyAdminPin', (_event, pin: string) =>
     handlers.verifyAdminPin(pin),

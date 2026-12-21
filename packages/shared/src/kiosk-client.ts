@@ -228,6 +228,17 @@ export interface KioskPublicState {
 
 export type KioskAdminResult = { ok: true } | { ok: false; message: string };
 
+export type KioskGiftCardLookup =
+  | {
+      ok: true;
+      card: { code: string; active: boolean; balanceCents: number };
+    }
+  | {
+      ok: false;
+      code: 'not-found' | 'manager-unreachable' | 'revoked' | 'error';
+      message: string;
+    };
+
 export interface KioskMainHandlers {
   getState(): Promise<KioskPublicState>;
   pair(input: KioskPairInput): Promise<KioskPublicState>;
@@ -237,6 +248,11 @@ export interface KioskMainHandlers {
   benefitCharge(
     lines: KioskCartLine[],
     method: 'snap_ebt' | 'wic',
+  ): Promise<KioskChargeResult>;
+  giftCardLookup(code: string): Promise<KioskGiftCardLookup>;
+  giftCardCharge(
+    lines: KioskCartLine[],
+    code: string,
   ): Promise<KioskChargeResult>;
   verifyAdminPin(pin: string): Promise<KioskAdminResult>;
   exitKiosk(): Promise<void>;
