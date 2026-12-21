@@ -154,17 +154,20 @@ export function SalesHistory({
       return;
     }
     const needsTerminal =
-      refundable.method === 'external_terminal' ||
-      (refundable.method === 'integrated_card' && refundFallback);
+      !refundable.creditsGiftCard &&
+      (refundable.method === 'external_terminal' ||
+        (refundable.method === 'integrated_card' && refundFallback));
     if (needsTerminal && !refundTerminalReference.trim()) {
       setRefundError('Enter the physical terminal reference.');
       return;
     }
     if (
       !window.confirm(
-        `Refund ${formatMoney(calculation.amountCents)} via ${
-          refundFallback ? 'external terminal' : refundable.method
-        }?`,
+        refundable.creditsGiftCard
+          ? `Refund ${formatMoney(calculation.amountCents)} back onto the gift card?`
+          : `Refund ${formatMoney(calculation.amountCents)} via ${
+              refundFallback ? 'external terminal' : refundable.method
+            }?`,
       )
     )
       return;
@@ -750,13 +753,15 @@ export function SalesHistory({
               <p className="refund-method">
                 {refundFallback
                   ? 'The processor refund did not complete — process it on the physical terminal, then record its reference below.'
-                  : refundable.method === 'external_terminal'
-                    ? 'Process the refund on the physical terminal, then record its reference below.'
-                    : refundable.method === 'integrated_card'
-                      ? 'The refund is sent to the payment terminal automatically.'
-                      : refundable.method === 'account'
-                        ? 'The amount is credited back to the customer’s account.'
-                        : 'Refund with cash from the drawer.'}
+                  : refundable.creditsGiftCard
+                    ? 'The amount is credited back onto the gift card automatically — no terminal needed.'
+                    : refundable.method === 'external_terminal'
+                      ? 'Process the refund on the physical terminal, then record its reference below.'
+                      : refundable.method === 'integrated_card'
+                        ? 'The refund is sent to the payment terminal automatically.'
+                        : refundable.method === 'account'
+                          ? 'The amount is credited back to the customer’s account.'
+                          : 'Refund with cash from the drawer.'}
               </p>
               {refundError && <div className="alert">{refundError}</div>}
               {!refundError && refundSelectionError() && (
@@ -860,7 +865,8 @@ export function SalesHistory({
                       placeholder="Why is this being returned?"
                     />
                   </label>
-                  {(refundable.method === 'external_terminal' ||
+                  {((refundable.method === 'external_terminal' &&
+                    !refundable.creditsGiftCard) ||
                     refundFallback) && (
                     <label>
                       Physical terminal reference

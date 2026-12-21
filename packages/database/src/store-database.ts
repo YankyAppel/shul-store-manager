@@ -2864,6 +2864,7 @@ export class StoreDatabase {
 
         const timestamp = now();
         const receipt = this.nextReceiptNumber('sales');
+        let giftCardForSale: string | null = null;
 
         this.connection
           .prepare(
@@ -3098,6 +3099,7 @@ export class StoreDatabase {
           const card = this.connection
             .prepare('SELECT * FROM gift_cards WHERE code = ?')
             .get(value.payment.code.trim()) as Row;
+          giftCardForSale = String(card.id);
           const debit = this.connection
             .prepare(
               `UPDATE gift_cards SET balance_cents = balance_cents - ?, updated_at = ?
@@ -3113,13 +3115,6 @@ export class StoreDatabase {
             throw new Error(
               `Gift card ${value.payment.code.trim()} has insufficient balance.`,
             );
-          this.insertGiftCardMovement(
-            String(card.id),
-            'redemption',
-            -totals.totalCents,
-            saleId,
-            `Sale #${receipt}`,
-          );
           this.connection
             .prepare(
               `INSERT INTO payments (id, sale_id, method, amount_cents, gift_card_id, created_at)
@@ -3189,6 +3184,18 @@ export class StoreDatabase {
           .run(timestamp, saleId);
 
         this.enqueueEntity('sale', saleId);
+
+        if (value.payment.method === 'gift_card' && giftCardForSale) {
+          // Enqueued after the sale so replayed movements always find their
+          // referenced sale row on the receiving register.
+          this.insertGiftCardMovement(
+            giftCardForSale,
+            'redemption',
+            -totals.totalCents,
+            saleId,
+            `Sale #${receipt}`,
+          );
+        }
 
         if (value.payment.method === 'integrated_card') {
           const txRow = this.connection
@@ -3657,6 +3664,7 @@ export class StoreDatabase {
     return {
       sale,
       method,
+      creditsGiftCard: sale.payment.method === 'gift_card',
       chargeReference:
         sale.payment.method === 'integrated_card'
           ? (sale.payment.chargeReference ?? null)
@@ -3988,14 +3996,12 @@ export class StoreDatabase {
   }
 
   private mapPaymentsRow(payment: Row): SalePayment {
+    // Only the card id is exposed here — the spendable code stays out of
+    // sale reads (receipt lookup needs just checkout permission, and sync
+    // rebuilds the code itself in buildSalePayload).
     let giftCardId: string | null = null;
-    let giftCardCode: string | null = null;
     if (payment.method === 'gift_card' && payment.gift_card_id != null) {
       giftCardId = String(payment.gift_card_id);
-      const card = this.connection
-        .prepare('SELECT code FROM gift_cards WHERE id = ?')
-        .get(giftCardId) as { code: string } | undefined;
-      giftCardCode = card?.code ?? null;
     }
     return {
       method: String(payment.method) as SalePayment['method'],
@@ -4016,7 +4022,7 @@ export class StoreDatabase {
         payment.external_approved === null
           ? null
           : Boolean(payment.external_approved),
-      ...(giftCardId ? { giftCardId, giftCardCode } : {}),
+      ...(giftCardId ? { giftCardId } : {}),
     };
   }
 

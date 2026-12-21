@@ -76,6 +76,8 @@ export interface RefundableSaleItem {
 export interface RefundableSale {
   sale: import('./checkout.js').Sale;
   method: RefundMethod;
+  /** True when the refund credits back onto a gift card instead of a terminal. */
+  creditsGiftCard: boolean;
   chargeReference: string | null;
   customerId: string | null;
   items: RefundableSaleItem[];
