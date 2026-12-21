@@ -1717,6 +1717,16 @@ export const migrations: Migration[] = [
       DROP TABLE gift_cards_old;
     `,
   },
+  {
+    version: 39,
+    name: 'image_sync_backfill',
+    sql: `
+      -- 'image' sync events exist now; devices that already completed their
+      -- one-time backfill must run it again so pre-existing photos reach the
+      -- cloud (already-enqueued entities are skipped, so only images are new).
+      UPDATE sync_settings SET backfill_completed = 0 WHERE singleton_id = 1;
+    `,
+  },
 ];
 export function runMigrations(db: SqliteDatabase): void {
   db.pragma('foreign_keys = ON');

@@ -7,6 +7,7 @@ import type {
   GiftCardMovementPayload,
   GiftCardPayload,
   CloudPayload,
+  ImagePayload,
   CustomerPayload,
   InventoryMovementPayload,
   KioskPayload,
@@ -37,6 +38,7 @@ export interface RestoreCounts {
   refunds: number;
   giftCards: number;
   giftCardMovements: number;
+  images: number;
 }
 
 export interface RestoreOutcome {
@@ -156,6 +158,52 @@ function ensureImageStub(connection: SqliteDatabase, imageId: string): void {
       'image/png',
       0,
       imageId,
+      now(),
+    );
+}
+
+/** Writes synced image bytes to the device's image directory and returns the
+ *  relative path to store, or null when no image store/files are available. */
+export type ImageSink = (payload: ImagePayload) => string | null;
+
+function applyImage(
+  connection: SqliteDatabase,
+  payload: ImagePayload,
+  imageSink?: ImageSink,
+): void {
+  // An image event that carries no bytes can't fix a missing file — it only
+  // proves metadata exists on the sender. Keep a local row's path/size/sha so
+  // a device that holds the real file isn't repointed at the sender's stub.
+  const carriesBytes = Boolean(imageSink && payload.dataBase64);
+  if (!carriesBytes) {
+    const existing = connection
+      .prepare(`SELECT id FROM images WHERE id = ?`)
+      .get(payload.id) as { id: string } | undefined;
+    if (existing) return;
+  }
+  let relativePath = payload.relativePath;
+  if (imageSink && payload.dataBase64) {
+    const written = imageSink(payload);
+    if (written) relativePath = written;
+  }
+  connection
+    .prepare(
+      `INSERT INTO images (id, relative_path, original_name, mime_type, byte_size, sha256, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         relative_path = excluded.relative_path,
+         original_name = excluded.original_name,
+         mime_type = excluded.mime_type,
+         byte_size = excluded.byte_size,
+         sha256 = excluded.sha256`,
+    )
+    .run(
+      payload.id,
+      relativePath,
+      payload.originalName,
+      payload.mimeType,
+      payload.byteSize,
+      payload.sha256,
       now(),
     );
 }
@@ -944,7 +992,7 @@ export function applyOne(
   connection: SqliteDatabase,
   event: ValidatedRestoreEvent,
   counts: RestoreCounts,
-  options?: { restore?: boolean },
+  options?: { restore?: boolean; imageSink?: ImageSink | undefined },
 ): void {
   switch (event.entityType) {
     case 'settings':
@@ -1013,6 +1061,10 @@ export function applyOne(
       );
       counts.giftCardMovements += 1;
       break;
+    case 'image':
+      applyImage(connection, event.payload as ImagePayload, options?.imageSink);
+      counts.images += 1;
+      break;
     case 'audit_event':
       applyAuditEvent(connection, event.payload as AuditEventPayload);
       counts.auditEvents += 1;
@@ -1030,6 +1082,7 @@ export function applyOne(
 export function restoreFromEvents(
   connection: SqliteDatabase,
   events: ValidatedRestoreEvent[],
+  options?: { imageSink?: ImageSink },
 ): RestoreOutcome {
   const counts: RestoreCounts = {
     settings: 0,
@@ -1044,6 +1097,7 @@ export function restoreFromEvents(
     auditEvents: 0,
     giftCards: 0,
     giftCardMovements: 0,
+    images: 0,
     kiosks: 0,
     refunds: 0,
   };
@@ -1062,7 +1116,10 @@ export function restoreFromEvents(
       deferredRefunds.push(event);
       continue;
     }
-    applyOne(connection, event, counts, { restore: true });
+    applyOne(connection, event, counts, {
+      restore: true,
+      imageSink: options?.imageSink,
+    });
     if (event.entityType === 'sale') {
       const sale = event.payload as SalePayload;
       counts.ledgerEntries += sale.ledgerEntry ? 1 : 0;
@@ -1082,7 +1139,10 @@ export function restoreFromEvents(
     );
   }
   for (const event of deferredRefunds) {
-    applyOne(connection, event, counts, { restore: true });
+    applyOne(connection, event, counts, {
+      restore: true,
+      imageSink: options?.imageSink,
+    });
     seedOutbox.run(
       event.sequence,
       event.eventId,

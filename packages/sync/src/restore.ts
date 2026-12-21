@@ -7,6 +7,7 @@ import {
   customerPayloadSchema,
   giftCardMovementPayloadSchema,
   giftCardPayloadSchema,
+  imagePayloadSchema,
   inventoryMovementPayloadSchema,
   kioskPayloadSchema,
   paymentTransactionPayloadSchema,
@@ -37,7 +38,8 @@ type PayloadSchema =
   | typeof refundPayloadSchema
   | typeof giftCardPayloadSchema
   | typeof giftCardMovementPayloadSchema
-  | typeof auditEventPayloadSchema;
+  | typeof auditEventPayloadSchema
+  | typeof imagePayloadSchema;
 
 export const PAYLOAD_SCHEMA_BY_TYPE: Record<SyncEntityType, PayloadSchema> = {
   settings: settingsPayloadSchema,
@@ -53,6 +55,7 @@ export const PAYLOAD_SCHEMA_BY_TYPE: Record<SyncEntityType, PayloadSchema> = {
   audit_event: auditEventPayloadSchema,
   gift_card: giftCardPayloadSchema,
   gift_card_movement: giftCardMovementPayloadSchema,
+  image: imagePayloadSchema,
 };
 
 const ENTITY_TYPE_SCHEMA = syncEntityTypeSchema;
@@ -125,7 +128,12 @@ export function parseRestoreEvent(event: CloudEvent): ValidatedRestoreEvent {
 export function parseRestoreEvents(
   events: CloudEvent[],
 ): ValidatedRestoreEvent[] {
-  return events.map(parseRestoreEvent);
+  // Entity types this build predates (added by a newer version, e.g. 'image')
+  // are skipped rather than aborting the whole restore — this device cannot
+  // use them anyway, and a hard failure would leave setup impossible.
+  return events
+    .filter((event) => ENTITY_TYPE_SCHEMA.safeParse(event.entityType).success)
+    .map(parseRestoreEvent);
 }
 
 function toSummary(

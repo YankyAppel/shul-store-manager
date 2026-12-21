@@ -678,6 +678,11 @@ function recreateSyncEngine(): void {
       fetchImpl: appFetch,
     });
   }
+  // Backfill lives here rather than only in sync:saveConfig so that data added
+  // since the last save (and migrations like the image-sync backfill that reset
+  // the flag) reaches the cloud without the owner resaving sync settings.
+  // Guarded by backfill_completed; a no-op once complete.
+  if (database.needsBackfill()) database.backfillOutbox();
   engine = new SyncEngine(database, transport, {
     canSync: () => cloudAccount?.isSyncAllowed() ?? true,
   });
