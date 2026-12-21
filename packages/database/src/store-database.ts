@@ -3667,7 +3667,10 @@ export class StoreDatabase {
 
     const money = (cents: number) => (cents / 100).toFixed(2);
     const field = (value: string | number | null | undefined): string => {
-      const text = value === null || value === undefined ? '' : String(value);
+      let text = value === null || value === undefined ? '' : String(value);
+      // Neutralize spreadsheet formulas in staff-entered text (product and
+      // customer names) so the file is inert when opened in Excel/Sheets.
+      if (/^[=+\-@\t]/.test(text)) text = `'${text}`;
       return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
     };
     const rows: string[] = [
@@ -3675,11 +3678,20 @@ export class StoreDatabase {
     ];
     for (const sale of sales) {
       const date = sale.completedAt ?? sale.createdAt;
+      // en-CA formats YYYY-MM-DD in the machine's local timezone, matching
+      // the business day the export range was picked in.
+      const localDate = date ? new Date(date).toLocaleDateString('en-CA') : '';
       const customer = sale.customer?.name ?? '';
+      // A benefit that covered the whole sale comes back as both `payment`
+      // and `benefitPayment`; list it once, in the benefit columns.
+      const benefitOnly =
+        sale.benefitPayment !== null &&
+        sale.benefitPayment !== undefined &&
+        sale.payment.method === sale.benefitPayment.method;
       for (const item of sale.items) {
         rows.push(
           [
-            field(date ? date.slice(0, 10) : ''),
+            field(localDate),
             field(sale.receiptNumber),
             field(sale.channel),
             field(sale.status),
@@ -3696,8 +3708,8 @@ export class StoreDatabase {
             field(money(item.lineSubtotalCents)),
             field(money(item.taxCents)),
             field(money(item.lineTotalCents)),
-            field(sale.payment.method),
-            field(money(sale.payment.amountCents)),
+            field(benefitOnly ? '' : sale.payment.method),
+            field(benefitOnly ? '' : money(sale.payment.amountCents)),
             field(sale.benefitPayment?.method ?? ''),
             field(
               sale.benefitPayment ? money(sale.benefitPayment.amountCents) : '',

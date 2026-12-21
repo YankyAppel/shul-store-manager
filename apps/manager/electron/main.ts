@@ -381,7 +381,7 @@ export const channelRequirements: Record<string, IpcRequirement> = {
   'reports:close': 'reports.close',
   'reports:listCloses': 'reports.view',
   'reports:margins': 'reports.view',
-  'reports:exportCsv': 'reports.view',
+  'reports:exportCsv': 'sales.history',
   'reports:print': 'reports.view',
   'auth:getState': 'public',
   'auth:listAccounts': 'public',
@@ -2438,9 +2438,15 @@ function registerIpc(): void {
     const value = salesExportInputSchema.parse(input);
     const fromRange = businessDayRange(value.from);
     const toRange = businessDayRange(value.to);
+    // A reversed picker (From after To) swaps instead of producing an
+    // empty export.
+    const [rangeFrom, rangeTo] =
+      fromRange.from <= toRange.from
+        ? [fromRange, toRange]
+        : [toRange, fromRange];
     const { csv, saleCount, rowCount } = database.salesAccountingCsv(
-      fromRange.from,
-      toRange.to,
+      rangeFrom.from,
+      rangeTo.to,
     );
     const result = await dialog.showSaveDialog({
       title: 'Export sales as CSV',
