@@ -302,6 +302,12 @@ export function ReceiveModal({
         return;
       }
       const expiresOn = expiries[line.id]?.trim() || undefined;
+      if (expiresOn && !/^\d{4}-\d{2}-\d{2}$/.test(expiresOn)) {
+        setError(
+          `Expiry for ${line.productName} must be a full date (YYYY-MM-DD).`,
+        );
+        return;
+      }
       if (value > 0)
         lines.push({
           lineId: line.id,
@@ -399,8 +405,10 @@ export function ReceiveModal({
                           </td>
                           <td style={{ textAlign: 'right' }}>
                             <input
-                              type="date"
-                              style={{ width: 140 }}
+                              type="text"
+                              inputMode="numeric"
+                              placeholder="YYYY-MM-DD"
+                              style={{ width: 110, textAlign: 'right' }}
                               value={expiries[line.id] ?? ''}
                               onChange={(e) =>
                                 setExpiries({
