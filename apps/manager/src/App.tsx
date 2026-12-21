@@ -194,16 +194,32 @@ export function App() {
     void refresh();
   }, [refresh]);
 
+  const [lowStockOnly, setLowStockOnly] = useState(false);
+
+  const isLowStock = useCallback(
+    (product: Product) =>
+      product.lowStockThreshold > 0
+        ? product.stockQuantity <= product.lowStockThreshold
+        : product.stockQuantity <= 0,
+    [],
+  );
+
+  const lowStockProducts = useMemo(
+    () => products.filter((product) => product.active && isLowStock(product)),
+    [products, isLowStock],
+  );
+
   const visibleProducts = useMemo(
     () =>
       products.filter(
         (product) =>
           (showInactive || product.active) &&
+          (!lowStockOnly || isLowStock(product)) &&
           `${product.name} ${product.secondaryName ?? ''} ${product.barcodes.map((b) => b.value).join(' ')}`
             .toLowerCase()
             .includes(search.toLowerCase()),
       ),
-    [products, search, showInactive],
+    [products, search, showInactive, lowStockOnly, isLowStock],
   );
 
   const visibleCategories = categories.filter(
@@ -323,6 +339,9 @@ export function App() {
               onClick={() => setView('inventory')}
             >
               ↕ <span>Inventory</span>
+              {lowStockProducts.length > 0 && (
+                <span className="nav-badge">{lowStockProducts.length}</span>
+              )}
             </button>
           )}
           {can('inventory.adjust') && (
@@ -704,10 +723,41 @@ export function App() {
         )}
 
         {view === 'inventory' && (
-          <div style={{ marginBottom: 10 }}>
+          <div
+            style={{
+              display: 'flex',
+              gap: 10,
+              alignItems: 'center',
+              marginBottom: 10,
+              flexWrap: 'wrap',
+            }}
+          >
             <button onClick={() => setStockCountOpen(true)}>
               Physical stock count…
             </button>
+            {lowStockProducts.length > 0 && (
+              <button
+                className={lowStockOnly ? 'active' : ''}
+                onClick={() => setLowStockOnly((value) => !value)}
+              >
+                {lowStockOnly ? 'Showing' : 'Show'} low stock (
+                {lowStockProducts.length})
+              </button>
+            )}
+          </div>
+        )}
+        {view === 'inventory' && lowStockProducts.length > 0 && (
+          <div className="alert">
+            {lowStockProducts.length} product
+            {lowStockProducts.length === 1 ? ' is' : 's are'} at or below their
+            low-stock threshold:{' '}
+            {lowStockProducts
+              .slice(0, 5)
+              .map((product) => product.name)
+              .join(', ')}
+            {lowStockProducts.length > 5 &&
+              ` and ${lowStockProducts.length - 5} more`}
+            .
           </div>
         )}
         {view === 'inventory' && (
