@@ -59,22 +59,25 @@ export function OnlineOrderingSection() {
   if (signedIn === false) return null;
 
   return (
-    <section className="card stack">
-      <h2>Online ordering</h2>
-      <p className="muted">
+    <div className="settings-form">
+      <h3 style={{ margin: '0 0 4px 0' }}>Online ordering</h3>
+      <p style={{ margin: '0 0 10px', color: '#5f6d65', fontSize: '13px' }}>
         Let customers order on your website for pickup. Orders appear under
         Pickup orders; payment happens at the register.
       </p>
-      {error && <p className="error">{error}</p>}
+      {error && <div className="alert">{error}</div>}
       <label>
         Ordering link
-        <div className="row">
-          <span className="muted">sumasystems.com/order?store=</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <span style={{ color: '#5f6d65', fontSize: '13px' }}>
+            sumasystems.com/order?store=
+          </span>
           <input
             value={slug}
             onChange={(event) => setSlug(event.target.value.toLowerCase())}
             placeholder="your-store"
             maxLength={61}
+            style={{ flex: 1 }}
           />
         </div>
       </label>
@@ -86,14 +89,14 @@ export function OnlineOrderingSection() {
         />
         Accept online pickup orders
       </label>
-      <div className="row">
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
         <button type="button" disabled={saving} onClick={() => void save()}>
           {saving ? 'Saving…' : 'Save'}
         </button>
         {message && <span className="muted">{message}</span>}
       </div>
       {enabled && url && (
-        <p>
+        <p style={{ margin: '4px 0 0', fontSize: '13px' }}>
           Your ordering page:{' '}
           <a href={url} target="_blank" rel="noreferrer">
             {url}
@@ -106,6 +109,6 @@ export function OnlineOrderingSection() {
           Set an ordering link above, then ordering goes live.
         </p>
       )}
-    </section>
+    </div>
   );
 }

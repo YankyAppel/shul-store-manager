@@ -52,45 +52,60 @@ export function PickupOrdersScreen({
   }
 
   if (orders === null && !error)
-    return <p className="muted">Loading pickup orders…</p>;
+    return <p className="empty">Loading pickup orders…</p>;
 
   return (
-    <div className="panel stack">
-      <div className="row spread">
-        <h2>Online pickup orders</h2>
+    <section>
+      <div className="toolbar">
+        <h2 style={{ margin: 0 }}>Online pickup orders</h2>
         <button type="button" onClick={() => void refresh()}>
           Refresh
         </button>
       </div>
-      {error && <p className="error">{error}</p>}
+      {error && <div className="alert">{error}</div>}
       {orders?.length === 0 && (
-        <p className="muted">
+        <p className="empty">
           No open pickup orders. Orders customers place on your online ordering
           page show up here automatically.
         </p>
       )}
       {orders?.map((order) => (
-        <div key={order.id} className="card stack">
-          <div className="row spread">
-            <h3>
+        <section
+          key={order.id}
+          className="report-card"
+          style={{ marginBottom: 14 }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 10,
+            }}
+          >
+            <h2 style={{ margin: 0 }}>
               #{order.orderNumber} — {order.customerName}
-            </h3>
-            <span className={`status status-${order.status}`}>
+            </h2>
+            <span
+              className={`badge ${order.status === 'pending' ? 'badge-charge' : 'badge-active'}`}
+            >
               {order.status === 'pending' ? 'New' : 'Ready for pickup'}
             </span>
           </div>
-          <div className="muted">
+          <p className="muted" style={{ marginTop: 4 }}>
             {new Date(order.createdAt).toLocaleString()}
             {order.customerPhone ? ` · ${order.customerPhone}` : ''}
-          </div>
+          </p>
           {order.notes && <p>“{order.notes}”</p>}
-          <table>
+          <table className="table">
             <tbody>
               {order.items.map((item) => (
                 <tr key={item.id}>
                   <td>{item.name}</td>
-                  <td className="num">× {item.quantity}</td>
-                  <td className="num">{money(item.lineTotalCents)}</td>
+                  <td style={{ textAlign: 'right' }}>× {item.quantity}</td>
+                  <td style={{ textAlign: 'right' }}>
+                    {money(item.lineTotalCents)}
+                  </td>
                 </tr>
               ))}
               <tr>
@@ -98,15 +113,16 @@ export function PickupOrdersScreen({
                   <strong>Total</strong>
                 </td>
                 <td />
-                <td className="num">
+                <td style={{ textAlign: 'right' }}>
                   <strong>{money(order.totalCents)}</strong>
                 </td>
               </tr>
             </tbody>
           </table>
-          <div className="row">
+          <div className="row-actions" style={{ justifyContent: 'flex-start' }}>
             <button
               type="button"
+              className="primary"
               disabled={busy === order.id}
               onClick={() => onSendToRegister(order)}
             >
@@ -140,8 +156,8 @@ export function PickupOrdersScreen({
             “Send to register” loads the items into Checkout at their order
             prices — charge the order total above when the customer pays.
           </p>
-        </div>
+        </section>
       ))}
-    </div>
+    </section>
   );
 }

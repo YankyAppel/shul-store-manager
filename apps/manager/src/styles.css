@@ -1545,3 +1545,100 @@ code {
   font-weight: 500;
   color: #050b08;
 }
+
+/* Shared blocks used by newer screens — same tokens as .report-card/.alert */
+.panel,
+.card.stack {
+  background: white;
+  border: 1px solid rgba(5, 11, 8, 0.1);
+  border-radius: 10px;
+  padding: 18px;
+}
+.panel.stack,
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.row.spread {
+  justify-content: space-between;
+}
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.error {
+  padding: 12px 15px;
+  border: 1px solid #e7b7ad;
+  background: #fff0ed;
+  color: #87352a;
+  border-radius: 8px;
+  margin: 0;
+}
+label.checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: normal;
+}
+.banner {
+  padding: 12px 15px;
+  border-radius: 8px;
+  margin-bottom: 12px;
+  background: #f1f1ec;
+  border: 1px solid rgba(5, 11, 8, 0.1);
+}
+.banner.warning {
+  border-color: #e7b7ad;
+  background: #fff0ed;
+  color: #87352a;
+}
+.banner.warning p {
+  margin: 4px 0 0;
+  font-weight: normal;
+}
+.modal.wide {
+  max-width: 720px;
+}
+.status {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.status-pending {
+  background: #fff0ed;
+  color: #87352a;
+}
+.status-ready {
+  background: #dfece2;
+  color: #1f5e3f;
+}
+.table {
+  margin-top: 4px;
+}
+.reports-recent {
+  margin-top: 14px;
+}
+.vendors-screen,
+.vendor-detail,
+.customer-details-view {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.negative {
+  color: #991b1b;
+}
+.refund-attention-panel {
+  margin-top: 16px;
+}
