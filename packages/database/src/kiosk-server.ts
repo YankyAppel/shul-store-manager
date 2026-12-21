@@ -338,11 +338,19 @@ export class KioskServer {
       if (imageMatch) {
         const image = this.db.getImageFile(imageMatch[1]!);
         if (!image) return json(res, 404, { error: 'Not found' });
+        const stream = createReadStream(image.path);
+        // A disappearing file or a kiosk disconnecting mid-transfer must not
+        // escape the handler or leave the descriptor open.
+        res.on('close', () => stream.destroy());
+        stream.on('error', () => {
+          if (!res.headersSent) json(res, 404, { error: 'Not found' });
+          else res.destroy();
+        });
         res.writeHead(200, {
           'content-type': image.mimeType,
           'cache-control': 'private, max-age=3600',
         });
-        createReadStream(image.path).pipe(res);
+        stream.pipe(res);
         return;
       }
 

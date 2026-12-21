@@ -399,7 +399,7 @@ function publicState(): KioskPublicState {
     kioskId: state.kioskId,
     kioskName: state.kioskName,
     storeName: state.storeName,
-    catalog: state.catalog,
+    catalog: state.catalog ? withImageUrls(state.catalog) : state.catalog,
     tokenPersistenceWarning: token !== null && !encryptionAvailable,
     inFlightCharge: state.inFlightCharge,
     adminLockedUntil: state.adminLockedUntil,
@@ -408,6 +408,23 @@ function publicState(): KioskPublicState {
     ),
     readerStatus: readerStatus(),
     googleSignInAvailable,
+  };
+}
+
+// Photo URLs embed the pairing token, so they are resolved only for the
+// renderer — never written into the persisted state file.
+function withImageUrls(catalog: KioskCatalog): KioskCatalog {
+  if (!token || cloudEngine) return catalog;
+  return {
+    ...catalog,
+    products: catalog.products.map((product) => ({
+      ...product,
+      imageUrl: product.imageId
+        ? endpoint(
+            `/api/images/${product.imageId}?token=${encodeURIComponent(token)}`,
+          )
+        : null,
+    })),
   };
 }
 
@@ -1059,13 +1076,6 @@ async function refreshCatalog(): Promise<KioskPublicState> {
     const response = await request('/api/catalog', { method: 'GET' });
     if (!response.ok) throw new Error(await responseError(response));
     const catalog = kioskCatalogResponseSchema.parse(await response.json());
-    // Resolve photo ids to streamable URLs on the manager's kiosk server.
-    for (const product of catalog.products)
-      product.imageUrl = product.imageId
-        ? endpoint(
-            `/api/images/${product.imageId}?token=${encodeURIComponent(token ?? '')}`,
-          )
-        : null;
     state.catalog = catalog;
     state.storeName = catalog.storeName;
     connection = 'online';
