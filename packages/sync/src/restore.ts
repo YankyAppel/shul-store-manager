@@ -10,6 +10,7 @@ import {
   imagePayloadSchema,
   inventoryMovementPayloadSchema,
   kioskPayloadSchema,
+  loyaltyMovementPayloadSchema,
   paymentTransactionPayloadSchema,
   productPayloadSchema,
   refundPayloadSchema,
@@ -38,6 +39,7 @@ type PayloadSchema =
   | typeof refundPayloadSchema
   | typeof giftCardPayloadSchema
   | typeof giftCardMovementPayloadSchema
+  | typeof loyaltyMovementPayloadSchema
   | typeof auditEventPayloadSchema
   | typeof imagePayloadSchema;
 
@@ -55,6 +57,7 @@ export const PAYLOAD_SCHEMA_BY_TYPE: Record<SyncEntityType, PayloadSchema> = {
   audit_event: auditEventPayloadSchema,
   gift_card: giftCardPayloadSchema,
   gift_card_movement: giftCardMovementPayloadSchema,
+  loyalty_movement: loyaltyMovementPayloadSchema,
   image: imagePayloadSchema,
 };
 
