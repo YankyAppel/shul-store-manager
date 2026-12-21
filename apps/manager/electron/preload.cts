@@ -320,6 +320,10 @@ const api: StoreApi = {
       ipcRenderer.invoke('customers:getStatement', customerId, options),
     printStatement: (statementData) =>
       ipcRenderer.invoke('customers:printStatement', statementData),
+    loyaltyMovements: (customerId) =>
+      ipcRenderer.invoke('customers:loyaltyMovements', customerId),
+    adjustLoyalty: (customerId, input) =>
+      ipcRenderer.invoke('customers:adjustLoyalty', customerId, input),
   },
   giftCards: {
     list: () => ipcRenderer.invoke('giftCards:list'),

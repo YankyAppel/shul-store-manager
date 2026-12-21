@@ -55,6 +55,10 @@ import {
   type LocalRestoreResult,
   type KioskSummary,
   type LedgerEntryPayload,
+  type LoyaltyAdjustmentInput,
+  loyaltyAdjustmentInputSchema,
+  type LoyaltyMovement,
+  type LoyaltyMovementPayload,
   type PaymentTransactionPayload,
   type Product,
   type ProductInput,
@@ -647,6 +651,24 @@ export class StoreDatabase {
         row.snap_accepted === undefined ? false : Boolean(row.snap_accepted),
       wicAccepted:
         row.wic_accepted === undefined ? false : Boolean(row.wic_accepted),
+      loyaltyEnabled:
+        row.loyalty_enabled === undefined
+          ? false
+          : Boolean(row.loyalty_enabled),
+      loyaltyPointsPerDollar:
+        row.loyalty_points_per_dollar === undefined
+          ? 1
+          : readSafeCents(
+              row.loyalty_points_per_dollar,
+              'loyaltyPointsPerDollar',
+            ),
+      loyaltyPointValueCents:
+        row.loyalty_point_value_cents === undefined
+          ? 1
+          : readSafeCents(
+              row.loyalty_point_value_cents,
+              'loyaltyPointValueCents',
+            ),
     };
   }
 
@@ -677,6 +699,9 @@ export class StoreDatabase {
             profile_completed=?,
             snap_accepted=?,
             wic_accepted=?,
+            loyalty_enabled=?,
+            loyalty_points_per_dollar=?,
+            loyalty_point_value_cents=?,
             updated_at=?
           WHERE singleton_id=1`,
         )
@@ -702,6 +727,9 @@ export class StoreDatabase {
           value.profileCompleted ? 1 : 0,
           value.snapAccepted ? 1 : 0,
           value.wicAccepted ? 1 : 0,
+          value.loyaltyEnabled ? 1 : 0,
+          value.loyaltyPointsPerDollar,
+          value.loyaltyPointValueCents,
           now(),
         );
       this.enqueueEntity('settings', 'settings');
@@ -2820,6 +2848,89 @@ export class StoreDatabase {
               ? wicEligible
               : false;
 
+        // Loyalty redemption: points cover part of the sale on the
+        // benefit_payments rail; the rest is a conventional remainder.
+        let loyalty: {
+          customerId: string;
+          customerName: string;
+          accountNumber: string;
+          pointsRedeemed: number;
+          coveredCents: number;
+          remainderCents: number;
+          remainder: RemainderPayment | null;
+        } | null = null;
+        if (value.payment.method === 'loyalty') {
+          if (!settings.loyaltyEnabled)
+            throw new Error(
+              'Loyalty points are not enabled in store settings.',
+            );
+          if (!settings.customerAccountsEnabled)
+            throw new Error(
+              'Customer accounts are currently disabled in store settings.',
+            );
+          const customerRow = this.connection
+            .prepare('SELECT * FROM customers WHERE id = ?')
+            .get(value.payment.customerId) as Row | undefined;
+          if (!customerRow) throw new Error('Customer not found');
+          if (!customerRow.active)
+            throw new Error('Customer is inactive and cannot redeem points.');
+          const coveredCents = readSafeCents(
+            BigInt(value.payment.pointsRedeemed) *
+              BigInt(settings.loyaltyPointValueCents),
+            'loyalty covered cents',
+          );
+          if (coveredCents > saleTotalCents)
+            throw new Error(
+              'The points redeemed cover more than the sale total — redeem fewer points.',
+            );
+          const balance = Number(customerRow.loyalty_points ?? 0);
+          if (value.payment.pointsRedeemed > balance)
+            throw new Error(
+              `Customer has ${balance} loyalty points — cannot redeem ${value.payment.pointsRedeemed}.`,
+            );
+          const remainderCents = saleTotalCents - coveredCents;
+          const remainder =
+            'remainder' in value.payment
+              ? (value.payment.remainder ?? null)
+              : null;
+          if (remainderCents > 0 && !remainder)
+            throw new Error(
+              `A remainder of ${formatMoneyCents(remainderCents)} still needs a cash or card payment.`,
+            );
+          if (remainderCents === 0 && remainder)
+            throw new Error(
+              'The points cover the whole sale — remove the remainder payment.',
+            );
+          if (
+            remainder?.method === 'cash' &&
+            remainder.cashReceivedCents < remainderCents
+          )
+            throw new Error('Cash received is less than the remainder due.');
+          loyalty = {
+            customerId: String(customerRow.id),
+            customerName: String(customerRow.name),
+            accountNumber: String(customerRow.account_number),
+            pointsRedeemed: value.payment.pointsRedeemed,
+            coveredCents,
+            remainderCents,
+            remainder,
+          };
+        }
+
+        // A customer can also be attached to any tender so the sale earns
+        // points; 'account' and 'loyalty' carry their own customerId.
+        let attachedCustomer: {
+          id: string;
+          name: string;
+          accountNumber: string;
+        } | null = loyalty
+          ? {
+              id: loyalty.customerId,
+              name: loyalty.customerName,
+              accountNumber: loyalty.accountNumber,
+            }
+          : null;
+
         let customerSnapshot: {
           id: string;
           name: string;
@@ -2904,6 +3015,22 @@ export class StoreDatabase {
           if (!card.active) throw new Error('That gift card is deactivated.');
         }
 
+        if (!customerSnapshot && !attachedCustomer && value.customerId) {
+          const attachedRow = this.connection
+            .prepare(
+              'SELECT id, name, account_number, active FROM customers WHERE id = ?',
+            )
+            .get(value.customerId) as Row | undefined;
+          if (!attachedRow) throw new Error('Customer not found');
+          if (!attachedRow.active)
+            throw new Error('Customer is inactive and cannot earn points.');
+          attachedCustomer = {
+            id: String(attachedRow.id),
+            name: String(attachedRow.name),
+            accountNumber: String(attachedRow.account_number),
+          };
+        }
+
         const timestamp = now();
         const receipt = this.nextReceiptNumber('sales');
         let giftCardForSale: string | null = null;
@@ -2924,12 +3051,14 @@ export class StoreDatabase {
             saleTaxCents,
             saleTotalCents,
             timestamp,
-            customerSnapshot?.id ?? null,
-            customerSnapshot?.name ?? null,
-            customerSnapshot?.accountNumber ?? null,
+            customerSnapshot?.id ?? attachedCustomer?.id ?? null,
+            customerSnapshot?.name ?? attachedCustomer?.name ?? null,
+            customerSnapshot?.accountNumber ??
+              attachedCustomer?.accountNumber ??
+              null,
             customerSnapshot?.balanceBeforeCents ?? null,
             customerSnapshot?.balanceAfterCents ?? null,
-            benefit
+            benefit || loyalty
               ? 'external_terminal'
               : value.payment.method === 'integrated_card' ||
                   value.payment.method === 'gift_card'
@@ -3120,6 +3249,52 @@ export class StoreDatabase {
           this.connection
             .prepare("UPDATE sales SET status='paid' WHERE id=?")
             .run(saleId);
+        } else if (loyalty) {
+          this.connection
+            .prepare(
+              `INSERT INTO benefit_payments (id, sale_id, method, amount_cents, terminal_reference, external_approved, points_redeemed, created_at) VALUES (?, ?, 'loyalty', ?, NULL, 1, ?, ?)`,
+            )
+            .run(
+              randomUUID(),
+              saleId,
+              loyalty.coveredCents,
+              loyalty.pointsRedeemed,
+              timestamp,
+            );
+          if (loyalty.remainderCents > 0 && loyalty.remainder) {
+            if (loyalty.remainder.method === 'cash') {
+              this.connection
+                .prepare(
+                  `INSERT INTO payments (id, sale_id, method, amount_cents, cash_received_cents, change_due_cents, created_at) VALUES (?, ?, 'cash', ?, ?, ?, ?)`,
+                )
+                .run(
+                  randomUUID(),
+                  saleId,
+                  loyalty.remainderCents,
+                  loyalty.remainder.cashReceivedCents,
+                  calculateCashChange(
+                    loyalty.remainderCents,
+                    loyalty.remainder.cashReceivedCents,
+                  ),
+                  timestamp,
+                );
+            } else {
+              this.connection
+                .prepare(
+                  `INSERT INTO payments (id, sale_id, method, amount_cents, terminal_reference, external_approved, created_at) VALUES (?, ?, 'external_terminal', ?, ?, 1, ?)`,
+                )
+                .run(
+                  randomUUID(),
+                  saleId,
+                  loyalty.remainderCents,
+                  loyalty.remainder.terminalReference?.trim() || null,
+                  timestamp,
+                );
+            }
+          }
+          this.connection
+            .prepare("UPDATE sales SET status='paid' WHERE id=?")
+            .run(saleId);
         } else if (value.payment.method === 'account' && customerSnapshot) {
           this.connection
             .prepare(
@@ -3247,6 +3422,36 @@ export class StoreDatabase {
             .get(value.payment.chargeReference) as any;
           if (txRow) this.enqueueEntity('payment_transaction', txRow.id);
         }
+
+        if (loyalty) {
+          this.insertLoyaltyMovement(
+            loyalty.customerId,
+            'redeem',
+            -loyalty.pointsRedeemed,
+            saleId,
+            `Redeemed on sale #${receipt}`,
+          );
+        }
+        const earnCustomerId =
+          attachedCustomer?.id ?? customerSnapshot?.id ?? null;
+        if (
+          settings.loyaltyEnabled &&
+          settings.loyaltyPointsPerDollar > 0 &&
+          earnCustomerId
+        ) {
+          // Points earn on the part of the sale not itself paid with points.
+          const earnableCents = saleTotalCents - (loyalty?.coveredCents ?? 0);
+          const earned =
+            Math.floor(earnableCents / 100) * settings.loyaltyPointsPerDollar;
+          if (earned > 0)
+            this.insertLoyaltyMovement(
+              earnCustomerId,
+              'earn',
+              earned,
+              saleId,
+              `Earned on sale #${receipt}`,
+            );
+        }
         this.addAudit('sale.completed', 'sale', saleId, {
           receiptNumber: receipt,
           totalCents: totals.totalCents,
@@ -3294,7 +3499,9 @@ export class StoreDatabase {
     // remainder tender 'external_terminal'; card sales store
     // 'immediate_payment').
     const expectedTender =
-      input.payment.method === 'snap_ebt' || input.payment.method === 'wic'
+      input.payment.method === 'snap_ebt' ||
+      input.payment.method === 'wic' ||
+      input.payment.method === 'loyalty'
         ? 'external_terminal'
         : input.payment.method === 'integrated_card' ||
             input.payment.method === 'gift_card'
@@ -3309,6 +3516,15 @@ export class StoreDatabase {
 
     // 2. Compare payment-specific details
     if (input.payment.method === 'account') {
+      const existingCustomerId = sale.customer_id
+        ? String(sale.customer_id)
+        : null;
+      if (existingCustomerId !== input.payment.customerId) {
+        throw new Error(
+          'A sale with this completion key already exists with different details.',
+        );
+      }
+    } else if (input.payment.method === 'loyalty') {
       const existingCustomerId = sale.customer_id
         ? String(sale.customer_id)
         : null;
@@ -3484,7 +3700,7 @@ export class StoreDatabase {
       .get(id) as Row | undefined;
     const benefitPayment: Sale['benefitPayment'] = benefitRow
       ? {
-          method: String(benefitRow.method) as 'snap_ebt' | 'wic',
+          method: String(benefitRow.method) as 'snap_ebt' | 'wic' | 'loyalty',
           amountCents: readSafeCents(
             benefitRow.amount_cents,
             'benefit amount_cents',
@@ -3496,6 +3712,15 @@ export class StoreDatabase {
               ? null
               : String(benefitRow.terminal_reference),
           externalApproved: true,
+          loyaltyPointsRedeemed:
+            benefitRow.points_redeemed === null ||
+            benefitRow.points_redeemed === undefined
+              ? null
+              : Number(benefitRow.points_redeemed),
+          loyaltyCustomerId:
+            benefitRow.method === 'loyalty' && sale.customer_id !== null
+              ? String(sale.customer_id)
+              : null,
         }
       : null;
 
@@ -3652,7 +3877,9 @@ export class StoreDatabase {
     const method =
       sale.payment.method === 'snap_ebt' ||
       sale.payment.method === 'wic' ||
-      sale.payment.method === 'gift_card'
+      sale.payment.method === 'gift_card' ||
+      sale.payment.method === 'loyalty' ||
+      sale.benefitPayment?.method === 'loyalty'
         ? 'external_terminal'
         : sale.payment.method;
     const refundRows = this.connection
@@ -3707,6 +3934,9 @@ export class StoreDatabase {
       sale,
       method,
       creditsGiftCard: sale.payment.method === 'gift_card',
+      creditsLoyalty:
+        sale.payment.method === 'loyalty' ||
+        sale.benefitPayment?.method === 'loyalty',
       chargeReference:
         sale.payment.method === 'integrated_card'
           ? (sale.payment.chargeReference ?? null)
@@ -3939,6 +4169,78 @@ export class StoreDatabase {
             null,
             `Refund #${receiptNumber} for sale #${sale.receiptNumber}`,
           );
+        }
+
+        // Loyalty: restore redeemed points pro-rata and claw back the
+        // points the refunded portion earned.
+        const loyaltyRedeemed =
+          sale.benefitPayment?.method === 'loyalty'
+            ? (sale.benefitPayment.loyaltyPointsRedeemed ?? 0)
+            : sale.payment.method === 'loyalty'
+              ? (sale.payment.loyaltyPointsRedeemed ?? 0)
+              : 0;
+        const loyaltyCustomerId =
+          sale.benefitPayment?.loyaltyCustomerId ??
+          sale.payment.loyaltyCustomerId ??
+          sale.customer?.id ??
+          null;
+        if (loyaltyRedeemed > 0 && loyaltyCustomerId) {
+          const restored = (
+            this.connection
+              .prepare(
+                `SELECT COALESCE(SUM(amount), 0) AS s FROM loyalty_movements
+                 WHERE sale_id = ? AND kind = 'adjustment'`,
+              )
+              .get(value.saleId) as { s: number }
+          ).s;
+          const pointValue = Math.max(
+            1,
+            this.getSettings().loyaltyPointValueCents,
+          );
+          const restore = Math.min(
+            loyaltyRedeemed - restored,
+            Math.floor(calculation.amountCents / pointValue),
+          );
+          if (restore > 0)
+            this.insertLoyaltyMovement(
+              loyaltyCustomerId,
+              'adjustment',
+              restore,
+              value.saleId,
+              `Refund #${receiptNumber} for sale #${sale.receiptNumber}`,
+            );
+        }
+        const earnRow = this.connection
+          .prepare(
+            `SELECT customer_id, amount FROM loyalty_movements
+             WHERE sale_id = ? AND kind = 'earn'`,
+          )
+          .get(value.saleId) as
+          { customer_id: string; amount: number } | undefined;
+        if (earnRow) {
+          const revoked = -(
+            this.connection
+              .prepare(
+                `SELECT COALESCE(SUM(amount), 0) AS s FROM loyalty_movements
+                 WHERE sale_id = ? AND kind = 'revoke'`,
+              )
+              .get(value.saleId) as { s: number }
+          ).s;
+          const clawBack = Math.min(
+            earnRow.amount - revoked,
+            Math.floor(
+              (earnRow.amount * calculation.amountCents) /
+                Math.max(1, sale.totalCents),
+            ),
+          );
+          if (clawBack > 0)
+            this.insertLoyaltyMovement(
+              String(earnRow.customer_id),
+              'revoke',
+              -clawBack,
+              value.saleId,
+              `Refund #${receiptNumber} for sale #${sale.receiptNumber}`,
+            );
         }
         for (const line of calculation.lines) {
           const refundItemId = randomUUID();
@@ -4812,6 +5114,7 @@ export class StoreDatabase {
       refunds: 0,
       giftCards: 0,
       giftCardMovements: 0,
+      loyaltyMovements: 0,
       images: 0,
     });
     this.connection.transaction(() => {
@@ -6033,6 +6336,7 @@ export class StoreDatabase {
       effectiveCreditLimitCents: effectiveLimit,
       currentBalanceCents: currentBalance,
       availableCreditCents: availableCredit,
+      loyaltyPoints: Number(row.loyalty_points ?? 0),
       createdAt: String(row.created_at),
       updatedAt: String(row.updated_at),
     };
@@ -6128,6 +6432,7 @@ export class StoreDatabase {
     | KioskPayload
     | GiftCardPayload
     | GiftCardMovementPayload
+    | LoyaltyMovementPayload
     | ImagePayload
     | null {
     switch (entityType) {
@@ -6155,6 +6460,8 @@ export class StoreDatabase {
         return this.buildGiftCardPayload(entityId);
       case 'gift_card_movement':
         return this.buildGiftCardMovementPayload(entityId);
+      case 'loyalty_movement':
+        return this.buildLoyaltyMovementPayload(entityId);
       case 'image':
         return this.buildImagePayload(entityId);
       default:
@@ -6321,6 +6628,116 @@ export class StoreDatabase {
     this.enqueueEntity('gift_card_movement', movementId);
   }
 
+  /** Appends a loyalty movement and recomputes the customer's point cache.
+   *  Append-only rows converge across registers the same way gift-card
+   *  movements do. */
+  private insertLoyaltyMovement(
+    customerId: string,
+    kind: LoyaltyMovement['kind'],
+    amount: number,
+    saleId: string | null,
+    notes: string | null,
+  ): void {
+    const movementId = randomUUID();
+    this.connection
+      .prepare(
+        `INSERT INTO loyalty_movements
+          (id, operation_id, customer_id, kind, amount, sale_id, notes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        movementId,
+        randomUUID(),
+        customerId,
+        kind,
+        amount,
+        saleId,
+        notes,
+        now(),
+      );
+    this.connection
+      .prepare(
+        `UPDATE customers SET
+           loyalty_points = (SELECT COALESCE(SUM(amount), 0) FROM loyalty_movements WHERE customer_id = ?),
+           updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(customerId, now(), customerId);
+    this.enqueueEntity('loyalty_movement', movementId);
+    this.enqueueEntity('customer', customerId);
+  }
+
+  listLoyaltyMovements(customerId: string): LoyaltyMovement[] {
+    const rows = this.connection
+      .prepare(
+        `SELECT * FROM loyalty_movements WHERE customer_id = ?
+         ORDER BY created_at DESC, rowid DESC`,
+      )
+      .all(customerId) as Row[];
+    return rows.map((row) => ({
+      id: String(row.id),
+      operationId: String(row.operation_id),
+      customerId: String(row.customer_id),
+      kind: String(row.kind) as LoyaltyMovement['kind'],
+      amount: Number(row.amount),
+      saleId: row.sale_id === null ? null : String(row.sale_id),
+      notes: row.notes === null ? null : String(row.notes),
+      createdAt: String(row.created_at),
+    }));
+  }
+
+  /** Manual point grant ('adjustment' with amount>0) or deduction (<0). */
+  recordLoyaltyAdjustment(
+    customerId: string,
+    input: LoyaltyAdjustmentInput,
+  ): Customer {
+    const value = loyaltyAdjustmentInputSchema.parse(input);
+    try {
+      this.connection.transaction(() => {
+        const customer = this.connection
+          .prepare('SELECT id, active FROM customers WHERE id = ?')
+          .get(customerId) as Row | undefined;
+        if (!customer) throw new Error('Customer not found');
+        if (!customer.active) throw new Error('Customer is inactive.');
+        this.insertLoyaltyMovement(
+          customerId,
+          'adjustment',
+          value.amount,
+          null,
+          value.notes,
+        );
+        this.addAudit('loyalty.adjustment', 'customer', customerId, {
+          amount: value.amount,
+        });
+      })();
+      return this.mapCustomer(
+        this.connection
+          .prepare('SELECT * FROM customers WHERE id = ?')
+          .get(customerId) as Row,
+        this.getSettings(),
+      );
+    } catch (error) {
+      throw friendlyDatabaseError(error);
+    }
+  }
+
+  /** Earned/redeemed totals for a sale — receipt display and idempotent
+   *  re-derives. */
+  loyaltySummaryForSale(saleId: string): {
+    earned: number;
+    redeemed: number;
+  } {
+    const row = this.connection
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN kind = 'earn' THEN amount END), 0) AS earned,
+           COALESCE(SUM(CASE WHEN kind = 'redeem' THEN -amount END), 0) AS redeemed
+         FROM loyalty_movements WHERE sale_id = ?`,
+      )
+      .get(saleId) as { earned: number; redeemed: number };
+    return { earned: row.earned, redeemed: row.redeemed };
+  }
+
   /** Add value ('load') or manually correct a balance ('adjustment'). */
   recordGiftCardMovement(
     giftCardId: string,
@@ -6406,6 +6823,25 @@ export class StoreDatabase {
       giftCardId: String(row.gift_card_id),
       kind: String(row.kind) as GiftCardMovementPayload['kind'],
       amountCents: Number(row.amount_cents),
+      saleId: row.sale_id === null ? null : String(row.sale_id),
+      notes: row.notes === null ? null : String(row.notes),
+      createdAt: String(row.created_at),
+    };
+  }
+
+  private buildLoyaltyMovementPayload(
+    id: string,
+  ): LoyaltyMovementPayload | null {
+    const row = this.connection
+      .prepare('SELECT * FROM loyalty_movements WHERE id = ?')
+      .get(id) as Row | undefined;
+    if (!row) return null;
+    return {
+      id: String(row.id),
+      operationId: String(row.operation_id),
+      customerId: String(row.customer_id),
+      kind: String(row.kind) as LoyaltyMovementPayload['kind'],
+      amount: Number(row.amount),
       saleId: row.sale_id === null ? null : String(row.sale_id),
       notes: row.notes === null ? null : String(row.notes),
       createdAt: String(row.created_at),
@@ -6717,7 +7153,7 @@ export class StoreDatabase {
       payment,
       benefitPayment: benefitRow
         ? {
-            method: String(benefitRow.method) as 'snap_ebt' | 'wic',
+            method: String(benefitRow.method) as 'snap_ebt' | 'wic' | 'loyalty',
             amountCents: readSafeCents(
               benefitRow.amount_cents,
               'benefit amount_cents',
@@ -6729,6 +7165,15 @@ export class StoreDatabase {
                 ? null
                 : String(benefitRow.terminal_reference),
             externalApproved: true,
+            loyaltyPointsRedeemed:
+              benefitRow.points_redeemed === null ||
+              benefitRow.points_redeemed === undefined
+                ? null
+                : Number(benefitRow.points_redeemed),
+            loyaltyCustomerId:
+              benefitRow.method === 'loyalty' && sale.customer_id !== null
+                ? String(sale.customer_id)
+                : null,
           }
         : null,
       inventoryMovements: movements.map(mapMovementPayload),

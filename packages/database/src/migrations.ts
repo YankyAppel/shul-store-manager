@@ -1736,6 +1736,65 @@ export const migrations: Migration[] = [
       ALTER TABLE device_settings ADD COLUMN customer_display_id TEXT;
     `,
   },
+  {
+    version: 41,
+    name: 'loyalty_points',
+    sql: `
+      -- Loyalty points: derived cache on the customer row, append-only
+      -- movement ledger so concurrent earn/redeem on different registers
+      -- converge (same shape as gift_card_movements).
+      ALTER TABLE customers ADD COLUMN loyalty_points INTEGER NOT NULL DEFAULT 0;
+
+      ALTER TABLE store_settings ADD COLUMN loyalty_enabled INTEGER NOT NULL DEFAULT 0 CHECK (loyalty_enabled IN (0, 1));
+      ALTER TABLE store_settings ADD COLUMN loyalty_points_per_dollar INTEGER NOT NULL DEFAULT 1 CHECK (loyalty_points_per_dollar >= 0 AND loyalty_points_per_dollar <= 1000);
+      ALTER TABLE store_settings ADD COLUMN loyalty_point_value_cents INTEGER NOT NULL DEFAULT 1 CHECK (loyalty_point_value_cents >= 1 AND loyalty_point_value_cents <= 10000);
+
+      CREATE TABLE loyalty_movements (
+        id TEXT PRIMARY KEY,
+        operation_id TEXT NOT NULL UNIQUE,
+        customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
+        kind TEXT NOT NULL CHECK (kind IN ('earn','redeem','adjustment','revoke')),
+        amount INTEGER NOT NULL CHECK (amount <> 0),
+        sale_id TEXT REFERENCES sales(id) ON DELETE RESTRICT,
+        notes TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX loyalty_movements_customer_idx ON loyalty_movements(customer_id, created_at);
+      CREATE INDEX loyalty_movements_sale_idx ON loyalty_movements(sale_id);
+      -- At most one earn / one redeem movement per sale keeps replays and
+      -- double-submits idempotent.
+      CREATE UNIQUE INDEX loyalty_movements_earn_sale_idx ON loyalty_movements(sale_id) WHERE kind = 'earn';
+      CREATE UNIQUE INDEX loyalty_movements_redeem_sale_idx ON loyalty_movements(sale_id) WHERE kind = 'redeem';
+      CREATE TRIGGER loyalty_movements_no_update
+      BEFORE UPDATE ON loyalty_movements BEGIN
+        SELECT RAISE(ABORT, 'Loyalty movements are append-only');
+      END;
+      CREATE TRIGGER loyalty_movements_no_delete
+      BEFORE DELETE ON loyalty_movements BEGIN
+        SELECT RAISE(ABORT, 'Loyalty movements are append-only');
+      END;
+
+      -- Loyalty redemption rides the benefit_payments rail (benefit covers
+      -- part of the sale, a conventional payment covers the rest).
+      CREATE TABLE benefit_payments_new (
+        id TEXT PRIMARY KEY,
+        sale_id TEXT NOT NULL REFERENCES sales(id) ON DELETE RESTRICT,
+        method TEXT NOT NULL CHECK (method IN ('snap_ebt','wic','loyalty')),
+        amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
+        terminal_reference TEXT,
+        external_approved INTEGER NOT NULL DEFAULT 1 CHECK (external_approved IN (0, 1)),
+        points_redeemed INTEGER,
+        created_at TEXT NOT NULL
+      );
+      INSERT INTO benefit_payments_new
+        (id, sale_id, method, amount_cents, terminal_reference, external_approved, points_redeemed, created_at)
+      SELECT id, sale_id, method, amount_cents, terminal_reference, external_approved, NULL, created_at
+      FROM benefit_payments;
+      DROP TABLE benefit_payments;
+      ALTER TABLE benefit_payments_new RENAME TO benefit_payments;
+      CREATE INDEX benefit_payments_sale_idx ON benefit_payments(sale_id);
+    `,
+  },
 ];
 export function runMigrations(db: SqliteDatabase): void {
   db.pragma('foreign_keys = ON');

@@ -8,6 +8,7 @@ export const paymentMethodSchema = z.enum([
   'snap_ebt',
   'wic',
   'gift_card',
+  'loyalty',
 ]);
 export type PaymentMethod = z.infer<typeof paymentMethodSchema>;
 
@@ -104,6 +105,11 @@ export const storeSettingsSchema = z.object({
   cardProcessingEnabled: z.boolean().default(false),
   cardProcessorId: z.string().nullable().default(null),
   logoDataUrl: storeLogoSchema.nullable().default(null),
+  /** Loyalty points: earn `loyaltyPointsPerDollar` points per $1 of a sale's
+   *  cash/card-covered total; each point redeems for `loyaltyPointValueCents`. */
+  loyaltyEnabled: z.boolean().default(false),
+  loyaltyPointsPerDollar: z.number().int().min(0).max(1000).default(1),
+  loyaltyPointValueCents: z.number().int().min(1).max(10_000).default(1),
   /** Set once the onboarding store-profile wizard has run (or been skipped). */
   profileCompleted: z.boolean().default(false),
 });
@@ -322,6 +328,9 @@ export type RemainderPayment = z.infer<typeof remainderPaymentSchema>;
 export const completeSaleInputSchema = z.object({
   completionKey: z.string().uuid(),
   lines: z.array(checkoutLineSchema).min(1).max(500),
+  /** Attach a customer to the sale for loyalty earning regardless of tender.
+   *  The 'account' and 'loyalty' tenders carry their own customerId and win. */
+  customerId: z.string().uuid().nullable().default(null),
   payment: z.discriminatedUnion('method', [
     z.object({
       method: z.literal('cash'),
@@ -344,6 +353,13 @@ export const completeSaleInputSchema = z.object({
     z.object({
       method: z.literal('gift_card'),
       code: z.string().trim().min(1).max(50),
+    }),
+    z.object({
+      method: z.literal('loyalty'),
+      customerId: z.string().uuid(),
+      pointsRedeemed: z.number().int().safe().positive().max(10_000_000),
+      /** How the uncovered remainder is paid, when one exists. */
+      remainder: remainderPaymentSchema.optional(),
     }),
     z.object({
       method: z.literal('snap_ebt'),
@@ -613,6 +629,9 @@ export interface SalePayment {
   cardLast4?: string | null;
   giftCardId?: string | null;
   giftCardCode?: string | null;
+  /** Loyalty tender: how many points the customer spent on this row. */
+  loyaltyPointsRedeemed?: number | null;
+  loyaltyCustomerId?: string | null;
 }
 
 export interface Sale {
@@ -638,6 +657,9 @@ export interface Sale {
 export interface ReceiptData {
   sale: Sale;
   settings: StoreSettings;
+  /** Loyalty points earned/redeemed on this sale, for receipt display. */
+  loyaltyEarned?: number;
+  loyaltyRedeemed?: number;
 }
 
 // ---------------------------------------------------------------------------

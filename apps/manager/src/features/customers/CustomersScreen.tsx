@@ -151,6 +151,9 @@ export function CustomersScreen({
                 <th style={{ textAlign: 'right' }}>Balance</th>
                 <th style={{ textAlign: 'right' }}>Credit Limit</th>
                 <th style={{ textAlign: 'right' }}>Available Credit</th>
+                {settings?.loyaltyEnabled && (
+                  <th style={{ textAlign: 'right' }}>Points</th>
+                )}
                 <th>Status</th>
                 <th></th>
               </tr>
@@ -217,6 +220,11 @@ export function CustomersScreen({
                     >
                       {formatMoney(customer.availableCreditCents)}
                     </td>
+                    {settings?.loyaltyEnabled && (
+                      <td style={{ textAlign: 'right' }}>
+                        {customer.loyaltyPoints} pts
+                      </td>
+                    )}
                     <td>
                       <div
                         style={{

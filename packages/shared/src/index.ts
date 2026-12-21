@@ -740,6 +740,13 @@ export interface StoreApi {
       options?: StatementOptions,
     ): Promise<CustomerStatementData>;
     printStatement(statementData: CustomerStatementData): Promise<PrintResult>;
+    loyaltyMovements(
+      customerId: string,
+    ): Promise<import('./customers.js').LoyaltyMovement[]>;
+    adjustLoyalty(
+      customerId: string,
+      input: import('./customers.js').LoyaltyAdjustmentInput,
+    ): Promise<Customer>;
   };
   giftCards: {
     list(): Promise<GiftCard[]>;

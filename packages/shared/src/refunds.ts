@@ -78,6 +78,8 @@ export interface RefundableSale {
   method: RefundMethod;
   /** True when the refund credits back onto a gift card instead of a terminal. */
   creditsGiftCard: boolean;
+  /** True when part of the refund restores redeemed loyalty points. */
+  creditsLoyalty: boolean;
   chargeReference: string | null;
   customerId: string | null;
   items: RefundableSaleItem[];
