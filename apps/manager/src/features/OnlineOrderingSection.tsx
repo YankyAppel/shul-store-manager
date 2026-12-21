@@ -12,10 +12,19 @@ export function OnlineOrderingSection() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [planAllowed, setPlanAllowed] = useState<boolean | null>(null);
+
   const refresh = useCallback(async () => {
     try {
       const state = await window.storeApi.cloudAccount.getState();
       setSignedIn(state.signedIn);
+      // Ordering rides on cloud sync — only Cloud/Enterprise (or free/legacy
+      // cloud) plans can turn it on.
+      const plan = state.entitlement?.planId ?? null;
+      setPlanAllowed(
+        state.entitlement?.active === true &&
+          (plan === null || plan === 'pos_cloud' || plan === 'pos_enterprise'),
+      );
       if (!state.signedIn) {
         setLoaded(true);
         return;
@@ -57,6 +66,18 @@ export function OnlineOrderingSection() {
 
   if (!loaded && !error) return null;
   if (signedIn === false) return null;
+
+  if (planAllowed === false) {
+    return (
+      <div className="settings-form">
+        <h3 style={{ margin: '0 0 4px 0' }}>Online ordering</h3>
+        <p className="muted">
+          Online pickup ordering is included with the Cloud plan — it needs sync
+          to reach your registers. Upgrade to turn it on.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="settings-form">

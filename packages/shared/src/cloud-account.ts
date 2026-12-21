@@ -5,6 +5,7 @@ export const cloudEntitlementSchema = z.object({
   active: z.boolean(),
   price: z.number().nullable(),
   status: z.string(),
+  planId: z.string().nullable().optional(),
   current_period_end: z.string().nullable(),
   cached_until: z.string().optional(),
 });
