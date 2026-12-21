@@ -137,8 +137,7 @@ export class SyncEngine {
       let batchBytes = 0;
       for (const event of outbox) {
         const eventBytes = JSON.stringify(event.payload).length + 512;
-        if (batch.length > 0 && batchBytes + eventBytes > MAX_PUSH_BYTES)
-          break;
+        if (batch.length > 0 && batchBytes + eventBytes > MAX_PUSH_BYTES) break;
         batch.push(event);
         batchBytes += eventBytes;
       }
