@@ -16,6 +16,9 @@ export function OnlineOrderingSection() {
 
   const refresh = useCallback(async () => {
     try {
+      // Refetch the entitlement when the throttle allows so a recent upgrade
+      // is picked up instead of showing a stale plan.
+      await window.storeApi.cloudAccount.refresh().catch(() => undefined);
       const state = await window.storeApi.cloudAccount.getState();
       setSignedIn(state.signedIn);
       // Ordering rides on cloud sync — only Cloud/Enterprise (or free/legacy
