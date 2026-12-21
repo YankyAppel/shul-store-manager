@@ -402,6 +402,65 @@ export function CheckoutScreen({
   const remainderCents =
     (totals?.totalCents ?? 0) - benefitCoversCents - benefitWaivedTaxCents;
 
+  // Feed the customer-facing display a live view of the cart.
+  const customerDisplayEnabled =
+    deviceSettings?.customerDisplayEnabled === true;
+  useEffect(() => {
+    if (!customerDisplayEnabled || !settings) return;
+    const totalCents = totals?.totalCents ?? 0;
+    const view: import('@shul-store/shared').CustomerDisplayView = {
+      status: sale
+        ? 'completed'
+        : cart.length === 0
+          ? 'idle'
+          : payment
+            ? 'paying'
+            : 'open',
+      storeName: settings.storeName,
+      lines: cart.map((line) => ({
+        name: line.product.name,
+        quantityLabel:
+          line.product.soldBy === 'weight'
+            ? `${line.quantity.toFixed(3)} ${line.product.unit ?? 'lb'}`
+            : String(line.quantity),
+        lineTotalCents: Math.round(lineUnitCents(line) * line.quantity),
+      })),
+      itemCount: cart.reduce(
+        (sum, line) =>
+          sum + (line.product.soldBy === 'weight' ? 1 : line.quantity),
+        0,
+      ),
+      subtotalCents: totals?.subtotalCents ?? 0,
+      taxCents: totals?.taxCents ?? 0,
+      totalCents,
+      tenderedCents:
+        sale?.payment.method === 'cash'
+          ? (sale.payment.cashReceivedCents ?? null)
+          : payment === 'cash' &&
+              cashReceivedCents !== null &&
+              cashReceivedCents > 0
+            ? cashReceivedCents
+            : null,
+      changeDueCents:
+        sale?.payment.method === 'cash'
+          ? (sale.payment.changeDueCents ?? null)
+          : payment === 'cash' &&
+              cashReceivedCents !== null &&
+              cashReceivedCents > totalCents
+            ? cashReceivedCents - totalCents
+            : null,
+    };
+    void window.storeApi.customerDisplay.update(view);
+  }, [
+    cart,
+    totals,
+    payment,
+    sale,
+    cashReceivedCents,
+    settings,
+    customerDisplayEnabled,
+  ]);
+
   // Customer search with race-condition protection
   useEffect(() => {
     const currentReqId = ++searchReqIdRef.current;

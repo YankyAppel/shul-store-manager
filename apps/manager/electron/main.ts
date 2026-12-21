@@ -21,6 +21,7 @@ import {
   net,
   protocol,
   safeStorage,
+  screen,
   shell,
 } from 'electron';
 import electronUpdater from 'electron-updater';
@@ -37,8 +38,11 @@ import {
   businessDayRange,
   categoryInputSchema,
   completeSaleInputSchema,
+  customerDisplayViewSchema,
   customerInputSchema,
   customerStatementDataSchema,
+  type CustomerDisplayMonitor,
+  type CustomerDisplayView,
   dailyCloseInputSchema,
   dailyReportHtml,
   dailyReportInputSchema,
@@ -288,6 +292,8 @@ export const channelRequirements: Record<string, IpcRequirement> = {
   'labels:print': 'products.edit',
   'checkout:lookupBarcode': 'public',
   'checkout:complete': 'checkout',
+  'customerDisplay:update': 'checkout',
+  'customerDisplay:listDisplays': 'owner',
   'drawer:open': 'checkout',
   'quickKeys:list': 'public',
   'quickKeys:pin': 'checkout',
@@ -796,6 +802,77 @@ const imageTypes: Record<string, string> = {
   '.gif': 'image/gif',
 };
 
+let customerDisplayWindow: BrowserWindow | null = null;
+let lastCustomerDisplayView: CustomerDisplayView | null = null;
+
+function customerDisplayTarget(): Electron.Display {
+  const settings = database.getDeviceSettings();
+  const displays = screen.getAllDisplays();
+  const wanted = displays.find(
+    (display) => String(display.id) === settings.customerDisplayId,
+  );
+  if (wanted) return wanted;
+  return (
+    displays.find((display) => display.id !== screen.getPrimaryDisplay().id) ??
+    screen.getPrimaryDisplay()
+  );
+}
+
+/** Opens (or closes) the customer-facing window as settings demand. */
+function ensureCustomerDisplayWindow(): void {
+  if (!database.getDeviceSettings().customerDisplayEnabled) {
+    customerDisplayWindow?.close();
+    customerDisplayWindow = null;
+    return;
+  }
+  if (customerDisplayWindow && !customerDisplayWindow.isDestroyed()) return;
+  const target = customerDisplayTarget();
+  const primary = screen.getPrimaryDisplay();
+  const fullscreen = target.id !== primary.id;
+  customerDisplayWindow = new BrowserWindow({
+    // Only a secondary display goes fullscreen at its bounds; with a single
+    // monitor the display opens as an ordinary window the cashier can move.
+    ...(fullscreen
+      ? {
+          x: target.bounds.x,
+          y: target.bounds.y,
+          fullscreen: true,
+        }
+      : { width: 900, height: 700 }),
+    autoHideMenuBar: true,
+    backgroundColor: '#101418',
+    title: 'SUMA Customer Display',
+    webPreferences: {
+      preload: path.join(import.meta.dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+    },
+  });
+  customerDisplayWindow.webContents.setWindowOpenHandler(() => ({
+    action: 'deny',
+  }));
+  customerDisplayWindow.on('closed', () => {
+    customerDisplayWindow = null;
+  });
+  customerDisplayWindow.webContents.once('did-finish-load', () => {
+    if (!customerDisplayWindow || !lastCustomerDisplayView) return;
+    customerDisplayWindow.webContents.send(
+      'customerDisplay:update',
+      lastCustomerDisplayView,
+    );
+  });
+  if (process.env.VITE_DEV_SERVER_URL)
+    void customerDisplayWindow.loadURL(
+      `${process.env.VITE_DEV_SERVER_URL}customer-display.html`,
+    );
+  else
+    void customerDisplayWindow.loadFile(
+      path.join(import.meta.dirname, '../dist/customer-display.html'),
+    );
+}
+
 async function createWindow(): Promise<void> {
   const window = new BrowserWindow({
     width: 1320,
@@ -826,6 +903,8 @@ async function createWindow(): Promise<void> {
     await window.loadURL(process.env.VITE_DEV_SERVER_URL);
   else
     await window.loadFile(path.join(import.meta.dirname, '../dist/index.html'));
+
+  ensureCustomerDisplayWindow();
 }
 
 import { initiateChargeInputSchema } from '@shul-store/shared';
@@ -1601,6 +1680,30 @@ function registerIpc(): void {
   ipcMain.handle('settings:update', (_event, input) => {
     return database.updateSettings(storeSettingsSchema.parse(input));
   });
+  ipcMain.handle('customerDisplay:update', (_event, input) => {
+    lastCustomerDisplayView = customerDisplayViewSchema.parse(input);
+    if (
+      customerDisplayWindow &&
+      !customerDisplayWindow.isDestroyed() &&
+      !customerDisplayWindow.webContents.isLoading()
+    )
+      customerDisplayWindow.webContents.send(
+        'customerDisplay:update',
+        lastCustomerDisplayView,
+      );
+    else ensureCustomerDisplayWindow();
+  });
+  ipcMain.handle(
+    'customerDisplay:listDisplays',
+    (): CustomerDisplayMonitor[] => {
+      const primaryId = screen.getPrimaryDisplay().id;
+      return screen.getAllDisplays().map((display) => ({
+        id: String(display.id),
+        label: display.label || `Display ${display.id}`,
+        primary: display.id === primaryId,
+      }));
+    },
+  );
   ipcMain.handle('settings:getDevice', () => database.getDeviceSettings());
   ipcMain.handle('settings:updateDevice', (_event, input) => {
     const updated = database.updateDeviceSettings(
@@ -1617,6 +1720,7 @@ function registerIpc(): void {
     if (app.isPackaged) configureAutoUpdater(updated);
     void configureScaleFromSettings();
     if (eslDriver) void eslDriver.applySettings();
+    ensureCustomerDisplayWindow();
     return updated;
   });
   ipcMain.handle('scale:getStatus', () => scaleStatus);

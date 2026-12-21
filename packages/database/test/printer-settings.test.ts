@@ -111,6 +111,8 @@ describe('printer settings', () => {
       cashDrawerMode: 'none',
       cashDrawerPort: null,
       eslBaseUrl: null,
+      customerDisplayEnabled: false,
+      customerDisplayId: null,
     });
     expect(store.getCardProcessorConfigJson()).toBe('{"token":"secret"}');
     expect(

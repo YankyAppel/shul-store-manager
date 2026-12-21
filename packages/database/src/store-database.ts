@@ -716,7 +716,8 @@ export class StoreDatabase {
           idle_lock_minutes, staff_mode_enabled, explain_dismissals_json,
           scale_mode, scale_port, scale_unit,
           esl_mode, esl_base_url, weigh_barcode_mode,
-          cash_drawer_mode, cash_drawer_port
+          cash_drawer_mode, cash_drawer_port,
+          customer_display_enabled, customer_display_id
          FROM device_settings WHERE singleton_id = 1`,
       )
       .get() as Row;
@@ -777,6 +778,12 @@ export class StoreDatabase {
         row.cash_drawer_port === undefined || row.cash_drawer_port === null
           ? null
           : String(row.cash_drawer_port),
+      customerDisplayEnabled: Number(row.customer_display_enabled ?? 0) === 1,
+      customerDisplayId:
+        row.customer_display_id === null ||
+        row.customer_display_id === undefined
+          ? null
+          : String(row.customer_display_id),
     };
   }
 
@@ -789,7 +796,9 @@ export class StoreDatabase {
              idle_lock_minutes = ?, explain_dismissals_json = ?,
              scale_mode = ?, scale_port = ?, scale_unit = ?,
              esl_mode = ?, esl_base_url = ?, weigh_barcode_mode = ?,
-             cash_drawer_mode = ?, cash_drawer_port = ?, updated_at = ?
+             cash_drawer_mode = ?, cash_drawer_port = ?,
+             customer_display_enabled = ?, customer_display_id = ?,
+             updated_at = ?
          WHERE singleton_id = 1`,
       )
       .run(
@@ -805,6 +814,8 @@ export class StoreDatabase {
         value.weighBarcodeMode,
         value.cashDrawerMode,
         value.cashDrawerPort,
+        value.customerDisplayEnabled ? 1 : 0,
+        value.customerDisplayId,
         now(),
       );
     return this.getDeviceSettings();
