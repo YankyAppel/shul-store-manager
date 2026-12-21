@@ -6215,16 +6215,18 @@ export class StoreDatabase {
         now(),
       );
     // Balance is a derived cache = SUM(movements); converge by recomputing.
+    // updated_at is deliberately untouched: it versions the card record (code,
+    // active, note) for upsert LWW, and balance activity must not refresh it,
+    // or a stale 'active' flag would outrank a synced deactivation. The
+    // movement event carries the balance change — no card upsert is needed.
     this.connection
       .prepare(
         `UPDATE gift_cards SET
-           balance_cents = (SELECT COALESCE(SUM(amount_cents), 0) FROM gift_card_movements WHERE gift_card_id = ?),
-           updated_at = ?
+           balance_cents = (SELECT COALESCE(SUM(amount_cents), 0) FROM gift_card_movements WHERE gift_card_id = ?)
          WHERE id = ?`,
       )
-      .run(giftCardId, now(), giftCardId);
+      .run(giftCardId, giftCardId);
     this.enqueueEntity('gift_card_movement', movementId);
-    this.enqueueEntity('gift_card', giftCardId);
   }
 
   /** Add value ('load') or manually correct a balance ('adjustment'). */
@@ -6243,7 +6245,10 @@ export class StoreDatabase {
           .get(giftCardId) as Row | undefined;
         if (!card) throw new Error('Gift card not found');
         if (!card.active) throw new Error('Gift card is deactivated.');
-        if (Number(card.balance_cents) + value.amountCents < 0)
+        if (
+          value.amountCents < 0 &&
+          Number(card.balance_cents) + value.amountCents < 0
+        )
           throw new Error('Adjustment would take the balance below zero.');
         this.insertGiftCardMovement(
           giftCardId,
