@@ -3930,6 +3930,35 @@ export class StoreDatabase {
         unit: item.unit ?? null,
       };
     });
+    const loyaltyPayment =
+      sale.benefitPayment?.method === 'loyalty'
+        ? sale.benefitPayment
+        : sale.payment.method === 'loyalty'
+          ? sale.payment
+          : null;
+    const loyaltyRedeemedPoints = loyaltyPayment?.loyaltyPointsRedeemed ?? 0;
+    const loyaltyRestoredPoints = loyaltyRedeemedPoints
+      ? ((
+          this.connection
+            .prepare(
+              `SELECT COALESCE(SUM(amount), 0) AS s FROM loyalty_movements
+               WHERE sale_id = ? AND kind = 'adjustment'`,
+            )
+            .get(saleId) as { s: number }
+        ).s ?? 0)
+      : 0;
+    const loyaltyRestorablePoints = Math.max(
+      0,
+      loyaltyRedeemedPoints - loyaltyRestoredPoints,
+    );
+    const loyaltyPointValueCents = loyaltyPayment
+      ? loyaltyRedeemedPoints > 0 && loyaltyPayment.amountCents > 0
+        ? Math.max(
+            1,
+            Math.round(loyaltyPayment.amountCents / loyaltyRedeemedPoints),
+          )
+        : Math.max(1, this.getSettings().loyaltyPointValueCents)
+      : 0;
     return {
       sale,
       method,
@@ -3937,6 +3966,8 @@ export class StoreDatabase {
       creditsLoyalty:
         sale.payment.method === 'loyalty' ||
         sale.benefitPayment?.method === 'loyalty',
+      loyaltyRestorablePoints,
+      loyaltyPointValueCents,
       chargeReference:
         sale.payment.method === 'integrated_card'
           ? (sale.payment.chargeReference ?? null)
@@ -4063,6 +4094,9 @@ export class StoreDatabase {
       !value.terminalReference?.trim()
     ) {
       value.terminalReference = `gift card ${context.sale.payment.giftCardCode}`;
+    }
+    if (context.creditsLoyalty && !value.terminalReference?.trim()) {
+      value.terminalReference = 'loyalty points';
     }
     const validation = validateRefundRequest(context, value, processorRefundId);
     const { sale } = context;
@@ -6655,16 +6689,17 @@ export class StoreDatabase {
         notes,
         now(),
       );
+    // loyalty_points is a derived cache; do not bump updated_at — that would
+    // republish a stale profile row and mask a concurrent profile edit pulled
+    // from another register. Receivers recompute the cache from movements.
     this.connection
       .prepare(
         `UPDATE customers SET
-           loyalty_points = (SELECT COALESCE(SUM(amount), 0) FROM loyalty_movements WHERE customer_id = ?),
-           updated_at = ?
+           loyalty_points = (SELECT COALESCE(SUM(amount), 0) FROM loyalty_movements WHERE customer_id = ?)
          WHERE id = ?`,
       )
-      .run(customerId, now(), customerId);
+      .run(customerId, customerId);
     this.enqueueEntity('loyalty_movement', movementId);
-    this.enqueueEntity('customer', customerId);
   }
 
   listLoyaltyMovements(customerId: string): LoyaltyMovement[] {

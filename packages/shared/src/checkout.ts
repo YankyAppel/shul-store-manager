@@ -307,6 +307,8 @@ export const initiateChargeInputSchema = z.object({
   chargeReference: z.string().uuid(),
   idempotencyKey: z.string().uuid(),
   lines: z.array(checkoutLineSchema).min(1).max(500),
+  /** Optional customer attached for loyalty earning. */
+  customerId: z.string().uuid().nullable().default(null),
 });
 export type InitiateChargeInput = z.infer<typeof initiateChargeInputSchema>;
 
@@ -400,6 +402,8 @@ export const cartSnapshotLineSchema = z.object({
 
 export const cartSnapshotSchema = z.object({
   lines: z.array(cartSnapshotLineSchema).min(1).max(500),
+  /** Customer attached when the charge was initiated (loyalty earning). */
+  customerId: z.string().uuid().nullable().optional(),
   totals: z.object({
     subtotalCents: z.number().int().safe().nonnegative(),
     taxCents: z.number().int().safe().nonnegative(),

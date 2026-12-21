@@ -520,7 +520,9 @@ export function CheckoutScreen({
   useEffect(() => {
     const currentReqId = ++searchReqIdRef.current;
     if (
-      (payment === 'account' || payment === 'loyalty') &&
+      (payment === 'account' ||
+        payment === 'loyalty' ||
+        (!payment && settings?.loyaltyEnabled)) &&
       customerQuery.trim().length >= 1
     ) {
       void window.storeApi.customers
@@ -533,7 +535,7 @@ export function CheckoutScreen({
     } else {
       setCustomerMatches([]);
     }
-  }, [payment, customerQuery]);
+  }, [payment, customerQuery, settings?.loyaltyEnabled]);
 
   // Check account limits & warnings
   const saleTotalCents = totals?.totalCents ?? 0;
@@ -742,6 +744,7 @@ export function CheckoutScreen({
           priceOverrideCents: c.priceOverrideCents ?? null,
         })),
         idempotencyKey: completionKey.current,
+        customerId: selectedCustomer?.id ?? null,
       };
 
       const result = await window.storeApi.payments.initiateCharge(input);
@@ -1103,6 +1106,67 @@ export function CheckoutScreen({
 
         {!payment ? (
           <div style={{ display: 'grid', gap: '8px' }}>
+            {settings?.loyaltyEnabled &&
+              (selectedCustomer ? (
+                <p style={{ fontSize: '13px', margin: '0' }}>
+                  {selectedCustomer.name} earns loyalty points on this sale
+                  <button
+                    type="button"
+                    style={{
+                      border: 0,
+                      background: 'transparent',
+                      padding: '0 0 0 8px',
+                      color: '#1f5e3f',
+                      fontSize: '12px',
+                    }}
+                    onClick={() => {
+                      setSelectedCustomer(null);
+                      setCustomerQuery('');
+                    }}
+                  >
+                    Remove
+                  </button>
+                </p>
+              ) : (
+                <label style={{ fontSize: '13px' }}>
+                  Customer for loyalty points (optional)
+                  <input
+                    placeholder="Search name or account #…"
+                    value={customerQuery}
+                    onChange={(e) => setCustomerQuery(e.target.value)}
+                  />
+                </label>
+              ))}
+            {settings?.loyaltyEnabled &&
+              !selectedCustomer &&
+              customerMatches.length > 0 && (
+                <div
+                  className="search-results"
+                  style={{
+                    gridTemplateColumns: '1fr',
+                    maxHeight: '160px',
+                    overflowY: 'auto',
+                  }}
+                >
+                  {customerMatches.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCustomer(c);
+                        setCustomerQuery('');
+                        setCustomerMatches([]);
+                      }}
+                      style={{ padding: '8px', textAlign: 'left' }}
+                    >
+                      <strong>{c.name}</strong>
+                      <span style={{ fontSize: '12px' }}>
+                        Acct #{c.accountNumber} · {c.loyaltyPoints} pts
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
             <button
               className="primary"
               disabled={!cart.length || insufficient}

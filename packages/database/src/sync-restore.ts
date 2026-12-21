@@ -567,6 +567,15 @@ function applyCustomer(
       payload.createdAt,
       payload.updatedAt,
     );
+  // loyalty_points is a derived cache — movements may have replayed before
+  // this customer row; recompute so the balance converges.
+  connection
+    .prepare(
+      `UPDATE customers SET
+         loyalty_points = (SELECT COALESCE(SUM(amount), 0) FROM loyalty_movements WHERE customer_id = ?)
+       WHERE id = ?`,
+    )
+    .run(payload.id, payload.id);
 }
 
 function applyLedgerEntry(
