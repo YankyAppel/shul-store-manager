@@ -37,7 +37,7 @@ function restBase(input: string): string {
 
 function describe(status: number, action: string): string {
   if (status === 403 && action === 'Registering this device')
-    return `${action} failed: this store's plan only covers one device — an active subscription is needed to add more.`;
+    return `${action} failed: your store's plan doesn't allow adding this device — upgrade for more registers or self-checkout.`;
   if (status === 401 || status === 403)
     return `${action} failed: authentication was rejected.`;
   if (status === 404)
@@ -162,14 +162,29 @@ export class AccountSupabaseTransport implements SyncTransport {
     return rows.map(toCloudEvent);
   }
 
-  async claimDevicePrefix(storeId: string, deviceId: string): Promise<number> {
+  /** The cloud receipt prefix this device is registered with, or null when it
+   *  is not registered yet. */
+  async lookupDevicePrefix(
+    storeId: string,
+    deviceId: string,
+  ): Promise<number | null> {
     const existing = await this.fetchRows<Array<{ prefix: number }>>(
       `${this.baseUrl}/store_devices?store_id=eq.${encodeURIComponent(storeId)}` +
         `&device_id=eq.${encodeURIComponent(deviceId)}&select=prefix&limit=1`,
       'Checking the cloud device registration',
     );
-    if (existing.length > 0)
-      return Number((existing[0] as { prefix: number }).prefix);
+    return existing.length > 0
+      ? Number((existing[0] as { prefix: number }).prefix)
+      : null;
+  }
+
+  async claimDevicePrefix(
+    storeId: string,
+    deviceId: string,
+    deviceType: 'manager' | 'kiosk' = 'manager',
+  ): Promise<number> {
+    const existing = await this.lookupDevicePrefix(storeId, deviceId);
+    if (existing !== null) return existing;
     for (let attempt = 0; attempt < 10; attempt += 1) {
       const rows = await this.fetchRows<Array<{ prefix: number }>>(
         `${this.baseUrl}/store_devices?store_id=eq.${encodeURIComponent(storeId)}&select=prefix`,
@@ -195,6 +210,7 @@ export class AccountSupabaseTransport implements SyncTransport {
               store_id: storeId,
               device_id: deviceId,
               prefix,
+              device_type: deviceType,
             }),
           },
           'Registering this device',
@@ -206,6 +222,17 @@ export class AccountSupabaseTransport implements SyncTransport {
       }
     }
     throw new Error('Could not claim a unique cloud device prefix.');
+  }
+
+  /** Release a claimed registration, e.g. when setup fails after claiming,
+   *  so the plan slot is free for a replacement device. */
+  async releaseDevice(storeId: string, deviceId: string): Promise<void> {
+    await this.request(
+      `${this.baseUrl}/store_devices?store_id=eq.${encodeURIComponent(storeId)}` +
+        `&device_id=eq.${encodeURIComponent(deviceId)}`,
+      { method: 'DELETE' },
+      'Releasing this device registration',
+    );
   }
 
   private async fetchRows<T extends unknown[] = AccountEventRow[]>(

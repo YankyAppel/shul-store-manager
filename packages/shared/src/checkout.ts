@@ -145,6 +145,8 @@ export interface StorePlan {
   description: string;
   priceCents: number;
   interval: 'month' | 'year';
+  /** Enterprise plans are quoted by sales — no Stripe checkout. */
+  contactSales?: boolean;
 }
 
 export interface StorePlansResult {
@@ -152,6 +154,8 @@ export interface StorePlansResult {
   /** True when the account already has an active subscription. */
   active: boolean;
   status: string;
+  /** The account's current plan id (pos_manager/pos_checkout/pos_cloud/pos_enterprise). */
+  planId?: string | null;
   /** False when the site lacks Stripe keys — the step shows a skip notice. */
   billingConfigured: boolean;
 }
