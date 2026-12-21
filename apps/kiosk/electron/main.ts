@@ -879,6 +879,13 @@ async function finishCloudSignIn(
     getAccessToken: cloudToken,
     fetchImpl: appFetch,
   });
+  // Register the device before restoring: if the store's plan rejects the
+  // kiosk the local database stays empty, so setup can retry after upgrade.
+  const prefix = await cloudTransport.claimDevicePrefix(
+    storeId,
+    deviceId,
+    'kiosk',
+  );
   const restored = await restoreFromCloud(
     localDatabase,
     cloudTransport,
@@ -886,11 +893,6 @@ async function finishCloudSignIn(
   );
   if (!restored.ok && !restored.message.includes('No cloud events'))
     throw new Error(restored.message);
-  const prefix = await cloudTransport.claimDevicePrefix(
-    storeId,
-    deviceId,
-    'kiosk',
-  );
   localDatabase.setDeviceReceiptPrefix(prefix);
   localDatabase.applySyncCredentials({
     enabled: true,

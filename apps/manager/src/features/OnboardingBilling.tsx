@@ -118,9 +118,15 @@ export function OnboardingBilling() {
             disabled={completed || loadingPlan !== null}
             onClick={() => {
               if (plan.contactSales) {
-                void window.storeApi.app.openExternal(
-                  'mailto:sales@sumasystems.com?subject=SUMA%20Enterprise%20plan',
-                );
+                window.storeApi.app
+                  .openExternal(
+                    'mailto:sales@sumasystems.com?subject=SUMA%20Enterprise%20plan',
+                  )
+                  .catch(() =>
+                    setError(
+                      'Could not open your mail app — email sales@sumasystems.com for a quote.',
+                    ),
+                  );
                 return;
               }
               void choosePlan(plan);
