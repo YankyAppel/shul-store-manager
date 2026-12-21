@@ -726,6 +726,22 @@ function AccountingExportCard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [allowed, setAllowed] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void window.storeApi.auth.getState().then((state) => {
+      if (cancelled) return;
+      setAllowed(
+        !state.staffModeEnabled ||
+          state.signedInStaff?.role === 'owner' ||
+          state.permissions.includes('sales.history'),
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function exportCsv() {
     setBusy(true);
@@ -744,6 +760,8 @@ function AccountingExportCard() {
       setBusy(false);
     }
   }
+
+  if (!allowed) return null;
 
   return (
     <section className="report-card">
