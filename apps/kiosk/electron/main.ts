@@ -47,6 +47,7 @@ import {
   type KioskCartLine,
   type KioskCloudGoogleSignInInput,
   type KioskCloudSignInInput,
+  type KioskCatalog,
   type KioskChargeResult,
   type KioskConnection,
   type KioskDiscoveredManager,
@@ -399,7 +400,7 @@ function publicState(): KioskPublicState {
     kioskId: state.kioskId,
     kioskName: state.kioskName,
     storeName: state.storeName,
-    catalog: state.catalog,
+    catalog: state.catalog ? withImageUrls(state.catalog) : state.catalog,
     tokenPersistenceWarning: token !== null && !encryptionAvailable,
     inFlightCharge: state.inFlightCharge,
     adminLockedUntil: state.adminLockedUntil,
@@ -408,6 +409,24 @@ function publicState(): KioskPublicState {
     ),
     readerStatus: readerStatus(),
     googleSignInAvailable,
+  };
+}
+
+// Photo URLs embed the pairing token, so they are resolved only for the
+// renderer — never written into the persisted state file.
+function withImageUrls(catalog: KioskCatalog): KioskCatalog {
+  const pairingToken = token;
+  if (!pairingToken || cloudEngine) return catalog;
+  return {
+    ...catalog,
+    products: catalog.products.map((product) => ({
+      ...product,
+      imageUrl: product.imageId
+        ? endpoint(
+            `/api/images/${product.imageId}?token=${encodeURIComponent(pairingToken)}`,
+          )
+        : null,
+    })),
   };
 }
 
@@ -740,6 +759,10 @@ function localCatalog(): ReturnType<typeof kioskCatalogResponseSchema.parse> {
       unit: product.unit,
       snapEligible: product.snapEligible,
       wicEligible: product.wicEligible,
+      imageId: product.imageId ?? null,
+      // The kiosk's own image store is metadata-only — cloud-restored devices
+      // do not receive photo files, so there is nothing to render yet.
+      imageUrl: null,
     })),
   };
 }

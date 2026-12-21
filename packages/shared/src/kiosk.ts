@@ -71,6 +71,10 @@ export const kioskCatalogResponseSchema = z.object({
       unit: z.enum(['lb', 'oz', 'kg']).nullable().default(null),
       snapEligible: z.boolean().default(false),
       wicEligible: z.boolean().default(false),
+      /** Product photo id — resolved to `imageUrl` by the kiosk client. */
+      imageId: z.string().uuid().nullable().default(null),
+      /** Absolute URL the kiosk renders; filled in client-side, never sent by the server. */
+      imageUrl: z.string().nullable().default(null),
     }),
   ),
 });

@@ -1453,6 +1453,14 @@ function App() {
                   });
                 }}
               >
+                {product.imageUrl && (
+                  <img
+                    className="product-photo"
+                    src={product.imageUrl}
+                    alt=""
+                    loading="lazy"
+                  />
+                )}
                 <strong>{product.name}</strong>
                 {product.secondaryName && (
                   <small>{product.secondaryName}</small>
