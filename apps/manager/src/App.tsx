@@ -194,6 +194,13 @@ export function App() {
     void refresh();
   }, [refresh]);
 
+  // Restocks (PO receive, refunds) happen on other screens; reload the product
+  // list whenever the user lands on a stock-sensitive tab so low-stock alerts
+  // and counts can't go stale.
+  useEffect(() => {
+    if (view === 'inventory' || view === 'products') void refresh();
+  }, [view, refresh]);
+
   const [lowStockOnly, setLowStockOnly] = useState(false);
 
   const isLowStock = useCallback(
@@ -214,12 +221,23 @@ export function App() {
       products.filter(
         (product) =>
           (showInactive || product.active) &&
-          (!lowStockOnly || isLowStock(product)) &&
           `${product.name} ${product.secondaryName ?? ''} ${product.barcodes.map((b) => b.value).join(' ')}`
             .toLowerCase()
             .includes(search.toLowerCase()),
       ),
-    [products, search, showInactive, lowStockOnly, isLowStock],
+    [products, search, showInactive],
+  );
+
+  // Auto-clears when the last low product is restocked so the grid can't go
+  // blank with a hidden toggle.
+  const lowStockFilterOn = lowStockOnly && lowStockProducts.length > 0;
+
+  const inventoryProducts = useMemo(
+    () =>
+      lowStockFilterOn
+        ? visibleProducts.filter((product) => isLowStock(product))
+        : visibleProducts,
+    [visibleProducts, lowStockFilterOn, isLowStock],
   );
 
   const visibleCategories = categories.filter(
@@ -737,10 +755,10 @@ export function App() {
             </button>
             {lowStockProducts.length > 0 && (
               <button
-                className={lowStockOnly ? 'active' : ''}
+                className={lowStockFilterOn ? 'active' : ''}
                 onClick={() => setLowStockOnly((value) => !value)}
               >
-                {lowStockOnly ? 'Showing' : 'Show'} low stock (
+                {lowStockFilterOn ? 'Showing' : 'Show'} low stock (
                 {lowStockProducts.length})
               </button>
             )}
@@ -762,7 +780,7 @@ export function App() {
         )}
         {view === 'inventory' && (
           <div className="inventory-grid">
-            {visibleProducts.map((product) => (
+            {inventoryProducts.map((product) => (
               <article className="inventory-card" key={product.id}>
                 <div>
                   <small>{product.categoryName}</small>
