@@ -81,6 +81,7 @@ import {
   refundReceiptHtml,
   recordAccountPaymentInputSchema,
   recordRefundInputSchema,
+  salesExportInputSchema,
   statementHtml,
   statementOptionsSchema,
   parseImageDataUrl,
@@ -380,6 +381,7 @@ export const channelRequirements: Record<string, IpcRequirement> = {
   'reports:close': 'reports.close',
   'reports:listCloses': 'reports.view',
   'reports:margins': 'reports.view',
+  'reports:exportCsv': 'sales.history',
   'reports:print': 'reports.view',
   'auth:getState': 'public',
   'auth:listAccounts': 'public',
@@ -2432,6 +2434,34 @@ function registerIpc(): void {
     );
   });
   ipcMain.handle('reports:margins', () => database.vendors.marginReport());
+  ipcMain.handle('reports:exportCsv', async (_event, input) => {
+    const value = salesExportInputSchema.parse(input);
+    const fromRange = businessDayRange(value.from);
+    const toRange = businessDayRange(value.to);
+    // A reversed picker (From after To) swaps instead of producing an
+    // empty export.
+    const [rangeFrom, rangeTo] =
+      fromRange.from <= toRange.from
+        ? [fromRange, toRange]
+        : [toRange, fromRange];
+    const { csv, saleCount, rowCount } = database.salesAccountingCsv(
+      rangeFrom.from,
+      rangeTo.to,
+    );
+    const result = await dialog.showSaveDialog({
+      title: 'Export sales as CSV',
+      defaultPath: path.join(
+        app.getPath('documents'),
+        `suma-sales-${value.from}_to_${value.to}.csv`,
+      ),
+      filters: [{ name: 'CSV files', extensions: ['csv'] }],
+    });
+    if (result.canceled || !result.filePath)
+      return { saved: false, path: null, saleCount, rowCount };
+    // UTF-8 BOM so Excel opens the file with the right encoding.
+    await writeFile(result.filePath, '\uFEFF' + csv, 'utf8');
+    return { saved: true, path: result.filePath, saleCount, rowCount };
+  });
   ipcMain.handle('reports:listCloses', (_event, limit) =>
     database.listDailyCloses(
       z.number().int().min(1).max(100).optional().parse(limit),

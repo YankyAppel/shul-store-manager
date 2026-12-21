@@ -3639,6 +3639,93 @@ export class StoreDatabase {
     ).map((row) => this.getSale(row.id));
   }
 
+  /**
+   * Itemized sales export for accounting tools (QuickBooks etc.) — one CSV
+   * row per sale line for sales completed in [fromIso, toIso). Money columns
+   * are decimal dollars.
+   */
+  salesAccountingCsv(
+    fromIso: string,
+    toIso: string,
+  ): { csv: string; saleCount: number; rowCount: number } {
+    const categories = new Map<string, string>(
+      (
+        this.connection
+          .prepare(
+            'SELECT p.id, c.name FROM products p JOIN categories c ON c.id = p.category_id',
+          )
+          .all() as Array<{ id: string; name: string }>
+      ).map((row) => [row.id, row.name]),
+    );
+    const sales = (
+      this.connection
+        .prepare(
+          "SELECT id FROM sales WHERE status IN ('completed','refunded') AND completed_at >= ? AND completed_at < ? ORDER BY completed_at, receipt_number",
+        )
+        .all(fromIso, toIso) as Array<{ id: string }>
+    ).map((row) => this.getSale(row.id));
+
+    const money = (cents: number) => (cents / 100).toFixed(2);
+    const field = (value: string | number | null | undefined): string => {
+      let text = value === null || value === undefined ? '' : String(value);
+      // Neutralize spreadsheet formulas in staff-entered text (product and
+      // customer names) so the file is inert when opened in Excel/Sheets.
+      if (/^[=+\-@\t]/.test(text)) text = `'${text}`;
+      return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+    };
+    const rows: string[] = [
+      'Date,Receipt #,Channel,Status,Customer,Product,Category,Quantity,Unit,Unit Price,Subtotal,Tax,Line Total,Tender,Tender Amount,Benefit,Benefit Amount,Sale Total',
+    ];
+    for (const sale of sales) {
+      const date = sale.completedAt ?? sale.createdAt;
+      // en-CA formats YYYY-MM-DD in the machine's local timezone, matching
+      // the business day the export range was picked in.
+      const localDate = date ? new Date(date).toLocaleDateString('en-CA') : '';
+      const customer = sale.customer?.name ?? '';
+      // A benefit that covered the whole sale comes back as both `payment`
+      // and `benefitPayment`; list it once, in the benefit columns.
+      const benefitOnly =
+        sale.benefitPayment !== null &&
+        sale.benefitPayment !== undefined &&
+        sale.payment.method === sale.benefitPayment.method;
+      for (const item of sale.items) {
+        rows.push(
+          [
+            field(localDate),
+            field(sale.receiptNumber),
+            field(sale.channel),
+            field(sale.status),
+            field(customer),
+            field(item.productName),
+            field(categories.get(item.productId) ?? ''),
+            field(
+              Number.isInteger(item.quantity)
+                ? item.quantity
+                : item.quantity.toFixed(3),
+            ),
+            field(item.unit ?? ''),
+            field(money(item.unitSellingPriceCents)),
+            field(money(item.lineSubtotalCents)),
+            field(money(item.taxCents)),
+            field(money(item.lineTotalCents)),
+            field(benefitOnly ? '' : sale.payment.method),
+            field(benefitOnly ? '' : money(sale.payment.amountCents)),
+            field(sale.benefitPayment?.method ?? ''),
+            field(
+              sale.benefitPayment ? money(sale.benefitPayment.amountCents) : '',
+            ),
+            field(money(sale.totalCents)),
+          ].join(','),
+        );
+      }
+    }
+    return {
+      csv: rows.join('\r\n') + '\r\n',
+      saleCount: sales.length,
+      rowCount: rows.length - 1,
+    };
+  }
+
   lookupReceiptBarcode(value: string):
     | { kind: 'sale'; sale: Sale }
     | { kind: 'refund'; refund: Refund; sale: Sale }

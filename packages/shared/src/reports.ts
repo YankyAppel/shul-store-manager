@@ -243,3 +243,17 @@ export interface DailyClose {
   notes: string;
   closedAt: string;
 }
+
+export const salesExportInputSchema = z.object({
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+});
+export type SalesExportInput = z.infer<typeof salesExportInputSchema>;
+
+export interface SalesExportResult {
+  saved: boolean;
+  /** Absolute path the CSV was written to; null when the user cancelled. */
+  path: string | null;
+  saleCount: number;
+  rowCount: number;
+}

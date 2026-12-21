@@ -528,6 +528,7 @@ export function ReportsScreen() {
         </section>
         <CashDrawerCard businessDate={businessDate} onChanged={refresh} />
         <ExpiringStockCard />
+        <AccountingExportCard />
         <LowStockCard />
         <section className="report-card">
           <h2>Card transactions</h2>
@@ -715,6 +716,82 @@ function CashDrawerCard({
         <button type="submit">Record</button>
       </form>
       {error && <div className="alert">{error}</div>}
+    </section>
+  );
+}
+
+function AccountingExportCard() {
+  const [from, setFrom] = useState(today);
+  const [to, setTo] = useState(today);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [allowed, setAllowed] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void window.storeApi.auth.getState().then((state) => {
+      if (cancelled) return;
+      setAllowed(
+        !state.staffModeEnabled ||
+          state.signedInStaff?.role === 'owner' ||
+          state.permissions.includes('sales.history'),
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function exportCsv() {
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const result = await window.storeApi.reports.exportCsv({ from, to });
+      if (result.saved) {
+        setMessage(
+          `Exported ${result.saleCount} sale${result.saleCount === 1 ? '' : 's'} (${result.rowCount} lines) to ${result.path}.`,
+        );
+      }
+    } catch (reason) {
+      setError(messageFrom(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!allowed) return null;
+
+  return (
+    <section className="report-card">
+      <h2>Accounting export (CSV)</h2>
+      <p className="hint">
+        Itemized sales for QuickBooks or a spreadsheet — one line per item sold,
+        with category, tax, and tender.
+      </p>
+      <label style={{ fontSize: 13 }}>
+        From{' '}
+        <input
+          type="date"
+          value={from}
+          onChange={(e) => setFrom(e.target.value)}
+        />
+      </label>{' '}
+      <label style={{ fontSize: 13 }}>
+        To{' '}
+        <input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+      </label>
+      <div style={{ marginTop: 8 }}>
+        <button
+          onClick={() => void exportCsv()}
+          disabled={busy || !from || !to}
+        >
+          {busy ? 'Exporting…' : 'Export CSV'}
+        </button>
+      </div>
+      {error && <div className="alert">{error}</div>}
+      {message && <div className="reports-success">{message}</div>}
     </section>
   );
 }

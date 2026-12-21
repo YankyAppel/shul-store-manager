@@ -638,6 +638,12 @@ export interface StoreApi {
     margins(): Promise<MarginReport>;
     expiringStock(withinDays: number): Promise<ExpiringBatch[]>;
     print(businessDate: string, report: DailyReport): Promise<PrintResult>;
+    /** Itemized sales CSV (accounting/QuickBooks export) saved via a file
+     * picker; `path` is null when the user cancels the dialog. */
+    exportCsv(input: {
+      from: string;
+      to: string;
+    }): Promise<import('./reports.js').SalesExportResult>;
   };
   refunds: {
     refundable(saleId: string): Promise<RefundableSale>;
