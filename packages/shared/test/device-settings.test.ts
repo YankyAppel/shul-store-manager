@@ -41,6 +41,8 @@ describe('device settings', () => {
       cashDrawerMode: 'none',
       cashDrawerPort: null,
       eslBaseUrl: null,
+      customerDisplayEnabled: false,
+      customerDisplayId: null,
     });
     expect(
       processorConfigInputSchema.safeParse('{"token":"value"}').success,
