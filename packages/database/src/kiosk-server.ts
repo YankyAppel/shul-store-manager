@@ -1,3 +1,4 @@
+import { createReadStream } from 'node:fs';
 import http from 'node:http';
 import {
   createHash,
@@ -202,8 +203,13 @@ export class KioskServer {
     await new Promise<void>((ok) => server.close(() => ok()));
   }
 
-  private auth(req: http.IncomingMessage) {
-    const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
+  private auth(req: http.IncomingMessage, url?: URL) {
+    // <img> tags cannot set an Authorization header, so the image endpoint
+    // accepts the same kiosk token as a ?token= query parameter.
+    const token =
+      req.headers.authorization?.match(/^Bearer (.+)$/)?.[1] ??
+      url?.searchParams.get('token') ??
+      undefined;
     if (!token) return null;
     const kiosk = this.db.findKioskByTokenHash(hash(token));
     if (kiosk) this.db.touchKiosk(kiosk.id);
@@ -322,8 +328,23 @@ export class KioskServer {
         return json(res, 200, { token, kioskId: id });
       }
 
-      const kiosk = this.auth(req);
+      const kiosk = this.auth(req, url);
       if (!kiosk) return json(res, 401, { error: 'Unauthorized' });
+
+      const imageMatch =
+        req.method === 'GET'
+          ? /^\/api\/images\/([0-9a-fA-F-]{36})$/.exec(url.pathname)
+          : null;
+      if (imageMatch) {
+        const image = this.db.getImageFile(imageMatch[1]!);
+        if (!image) return json(res, 404, { error: 'Not found' });
+        res.writeHead(200, {
+          'content-type': image.mimeType,
+          'cache-control': 'private, max-age=3600',
+        });
+        createReadStream(image.path).pipe(res);
+        return;
+      }
 
       if (req.method === 'POST' && url.pathname === '/api/admin/verify') {
         if (!this.allowAdminAttempt(kiosk.id))
@@ -361,6 +382,7 @@ export class KioskServer {
             unit: product.unit,
             snapEligible: product.snapEligible,
             wicEligible: product.wicEligible,
+            imageId: product.imageId ?? null,
           })),
         });
       }

@@ -740,6 +740,10 @@ function localCatalog(): ReturnType<typeof kioskCatalogResponseSchema.parse> {
       unit: product.unit,
       snapEligible: product.snapEligible,
       wicEligible: product.wicEligible,
+      imageId: product.imageId ?? null,
+      // The kiosk's own image store is metadata-only — cloud-restored devices
+      // do not receive photo files, so there is nothing to render yet.
+      imageUrl: null,
     })),
   };
 }
@@ -1055,6 +1059,13 @@ async function refreshCatalog(): Promise<KioskPublicState> {
     const response = await request('/api/catalog', { method: 'GET' });
     if (!response.ok) throw new Error(await responseError(response));
     const catalog = kioskCatalogResponseSchema.parse(await response.json());
+    // Resolve photo ids to streamable URLs on the manager's kiosk server.
+    for (const product of catalog.products)
+      product.imageUrl = product.imageId
+        ? endpoint(
+            `/api/images/${product.imageId}?token=${encodeURIComponent(token ?? '')}`,
+          )
+        : null;
     state.catalog = catalog;
     state.storeName = catalog.storeName;
     connection = 'online';

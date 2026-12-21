@@ -1,4 +1,6 @@
 import { randomBytes, randomUUID, scryptSync } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import { SqliteDatabase } from './sqlite.js';
 import { PaymentService } from './payment-service.js';
 import {
@@ -1716,6 +1718,19 @@ export class StoreDatabase {
       .prepare('SELECT relative_path FROM images WHERE id = ?')
       .get(id) as { relative_path: string } | undefined;
     return row?.relative_path ?? null;
+  }
+
+  /** Absolute path and MIME type for a stored image, or null when unavailable. */
+  getImageFile(id: string): { path: string; mimeType: string } | null {
+    const row = this.connection
+      .prepare('SELECT relative_path, mime_type FROM images WHERE id = ?')
+      .get(id) as { relative_path: string; mime_type: string } | undefined;
+    if (!row || !this.imageDirectory) return null;
+    const root = path.resolve(this.imageDirectory);
+    const candidate = path.resolve(root, row.relative_path);
+    if (!candidate.startsWith(`${root}${path.sep}`) || !existsSync(candidate))
+      return null;
+    return { path: candidate, mimeType: row.mime_type };
   }
 
   removeImageIfUnreferenced(id: string): string | null {
