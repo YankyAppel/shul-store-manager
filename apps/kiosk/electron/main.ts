@@ -888,13 +888,12 @@ async function finishCloudSignIn(
     deviceId,
     'kiosk',
   );
+  const transport = cloudTransport;
   const releaseNewRegistration = async () => {
     // Free the plan slot a failed setup consumed — but never delete a
     // registration that predates this sign-in attempt.
-    if (wasRegistered) return;
-    await cloudTransport
-      .releaseDevice(storeId, deviceId)
-      .catch(() => undefined);
+    if (wasRegistered || !transport) return;
+    await transport.releaseDevice(storeId, deviceId).catch(() => undefined);
   };
   let restored: Awaited<ReturnType<typeof restoreFromCloud>>;
   try {
