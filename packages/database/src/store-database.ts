@@ -6243,6 +6243,8 @@ export class StoreDatabase {
           .get(giftCardId) as Row | undefined;
         if (!card) throw new Error('Gift card not found');
         if (!card.active) throw new Error('Gift card is deactivated.');
+        if (Number(card.balance_cents) + value.amountCents < 0)
+          throw new Error('Adjustment would take the balance below zero.');
         this.insertGiftCardMovement(
           giftCardId,
           kind,
