@@ -518,3 +518,118 @@ input {
   font-size: 14px;
   z-index: 10;
 }
+
+/* Setup/explain/modal blocks — light kiosk theme */
+.reader-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 16px;
+  padding: 18px;
+  background: #ffffff;
+  border: 1px solid rgba(5, 11, 8, 0.14);
+  border-radius: 12px;
+  font-size: 16px;
+}
+.reader-setup .secondary {
+  align-self: flex-start;
+}
+.reader-setup label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-weight: 600;
+}
+.reader-setup input[type='text'],
+.reader-setup input[type='number'],
+.reader-setup input:not([type]) {
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1.5px solid rgba(5, 11, 8, 0.2);
+  border-radius: 10px;
+  font: inherit;
+}
+label.toggle {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
+  font-weight: 600;
+}
+label.toggle input[type='checkbox'] {
+  width: 22px;
+  height: 22px;
+  margin-top: 2px;
+  accent-color: #1f5e3f;
+}
+label.toggle small {
+  display: block;
+  font-weight: normal;
+  color: #65736a;
+  margin-top: 2px;
+}
+.explain {
+  padding: 14px 16px;
+  background: #f1f1ec;
+  border: 1px solid rgba(5, 11, 8, 0.12);
+  border-radius: 10px;
+  font-size: 15px;
+  color: #3d4a42;
+}
+.explain p {
+  margin: 0 0 8px;
+}
+.explain button {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #1f5e3f;
+  font-weight: 600;
+  font-size: 14px;
+  text-decoration: underline;
+}
+.explain-detail {
+  border-top: 1px solid rgba(5, 11, 8, 0.1);
+  padding-top: 8px;
+  margin-top: 8px;
+}
+.explain-dismiss {
+  margin-left: 12px;
+}
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 11, 8, 0.55);
+  display: grid;
+  place-items: center;
+  z-index: 50;
+}
+.modal {
+  background: #ffffff;
+  color: #050b08;
+  border-radius: 14px;
+  padding: 22px;
+  width: min(520px, 92vw);
+  max-height: 85vh;
+  overflow: auto;
+  box-shadow: 0 12px 40px rgba(5, 11, 8, 0.35);
+}
+.modal-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 20px;
+  font-weight: 700;
+  margin-bottom: 12px;
+}
+.weigh-reading {
+  font-size: 34px;
+  font-weight: 700;
+  text-align: center;
+  padding: 14px 0;
+  font-variant-numeric: tabular-nums;
+}
+.recovery-screen h1 {
+  color: #87352a;
+}

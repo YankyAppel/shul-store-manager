@@ -116,67 +116,69 @@ export function GiftCardsScreen() {
           at checkout.
         </p>
       ) : (
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Code</th>
-              <th>Balance</th>
-              <th>Note</th>
-              <th>Status</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {cards.map((card) => (
-              <tr key={card.id}>
-                <td>
-                  <strong>{card.code}</strong>
-                </td>
-                <td>{money(card.balanceCents)}</td>
-                <td>{card.note ?? '—'}</td>
-                <td>{card.active ? 'Active' : 'Deactivated'}</td>
-                <td className="row-actions">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAmountCard({ card, kind: 'load' });
-                      setAmountValue('');
-                      setAmountNote('');
-                    }}
-                    disabled={!card.active}
-                  >
-                    Add value
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAmountCard({ card, kind: 'adjustment' });
-                      setAmountValue('');
-                      setAmountNote('');
-                    }}
-                    disabled={!card.active}
-                  >
-                    Adjust
-                  </button>
-                  <button type="button" onClick={() => setHistoryCard(card)}>
-                    History
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void window.storeApi.giftCards
-                        .setActive(card.id, !card.active)
-                        .then(refresh)
-                        .catch((reason) => setError(messageFrom(reason)))
-                    }
-                  >
-                    {card.active ? 'Deactivate' : 'Reactivate'}
-                  </button>
-                </td>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Code</th>
+                <th>Balance</th>
+                <th>Note</th>
+                <th>Status</th>
+                <th></th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {cards.map((card) => (
+                <tr key={card.id}>
+                  <td>
+                    <strong>{card.code}</strong>
+                  </td>
+                  <td>{money(card.balanceCents)}</td>
+                  <td>{card.note ?? '—'}</td>
+                  <td>{card.active ? 'Active' : 'Deactivated'}</td>
+                  <td className="row-actions">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAmountCard({ card, kind: 'load' });
+                        setAmountValue('');
+                        setAmountNote('');
+                      }}
+                      disabled={!card.active}
+                    >
+                      Add value
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAmountCard({ card, kind: 'adjustment' });
+                        setAmountValue('');
+                        setAmountNote('');
+                      }}
+                      disabled={!card.active}
+                    >
+                      Adjust
+                    </button>
+                    <button type="button" onClick={() => setHistoryCard(card)}>
+                      History
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void window.storeApi.giftCards
+                          .setActive(card.id, !card.active)
+                          .then(refresh)
+                          .catch((reason) => setError(messageFrom(reason)))
+                      }
+                    >
+                      {card.active ? 'Deactivate' : 'Reactivate'}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
 
       {creating && (
