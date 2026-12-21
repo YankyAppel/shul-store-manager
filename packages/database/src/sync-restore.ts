@@ -889,10 +889,10 @@ function applyGiftCard(
         (id, code, balance_cents, active, note, customer_id, created_at, updated_at)
        VALUES (?, ?, 0, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
-         -- A synced deactivation sticks: a register that missed it would
-         -- otherwise re-publish its stale active snapshot on the next
-         -- redemption and silently re-enable the card everywhere.
-         active = CASE WHEN excluded.active = 0 THEN 0 ELSE gift_cards.active END,
+         -- Upsert events are ordered by updated_at in applyPulledEvents, so a
+         -- plain overwrite converges: stale snapshots lose, and both
+         -- deactivations and reactivations propagate to every register.
+         active = excluded.active,
          note = excluded.note,
          customer_id = excluded.customer_id,
          updated_at = excluded.updated_at`,
