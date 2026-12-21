@@ -382,7 +382,7 @@ function applyProduct(
             (id, operation_id, product_id, quantity_change, reason, occurred_at, device_id,
              related_sale_id, notes, expires_on, sequence)
            VALUES (?, ?, ?, ?, 'stock_count_correction', ?, NULL, NULL, ?, NULL,
-             (SELECT COALESCE(MAX(sequence), 0) + 1 FROM inventory_movements))`,
+             NULL)`,
         )
         .run(
           cryptoUuid(),
@@ -394,6 +394,33 @@ function applyProduct(
         );
     }
   }
+}
+
+/** When a sold-by rescale (a local-only 'sold-by changed ...' correction) was
+ * recorded after a movement was written, that movement's quantity is still in
+ * the old units. Convert it to the product's current units so replays after a
+ * rescale don't corrupt stock. */
+function convertForRescale(
+  connection: SqliteDatabase,
+  productId: string,
+  occurredAt: string,
+  quantityChange: number,
+): number {
+  const rescale = connection
+    .prepare(
+      `SELECT occurred_at FROM inventory_movements
+       WHERE product_id = ? AND notes LIKE 'sold-by changed%'
+       ORDER BY occurred_at DESC LIMIT 1`,
+    )
+    .get(productId) as { occurred_at: string } | undefined;
+  if (!rescale || occurredAt > rescale.occurred_at) return quantityChange;
+  const product = connection
+    .prepare('SELECT sold_by FROM products WHERE id = ?')
+    .get(productId) as { sold_by: string } | undefined;
+  if (!product) return quantityChange;
+  return product.sold_by === 'weight'
+    ? quantityChange * 1000
+    : Math.round(quantityChange / 1000);
 }
 
 function applyInventoryMovement(
@@ -597,7 +624,15 @@ function applySale(connection: SqliteDatabase, payload: SalePayload): void {
   }
 
   for (const movement of payload.inventoryMovements) {
-    applyInventoryMovement(connection, movement);
+    applyInventoryMovement(connection, {
+      ...movement,
+      quantityChange: convertForRescale(
+        connection,
+        movement.productId,
+        movement.occurredAt,
+        movement.quantityChange,
+      ),
+    });
   }
   if (payload.ledgerEntry) {
     applyLedgerEntry(connection, payload.ledgerEntry);
@@ -691,7 +726,15 @@ function applyRefund(connection: SqliteDatabase, payload: RefundPayload): void {
       );
   }
   for (const movement of payload.inventoryMovements) {
-    applyInventoryMovement(connection, movement);
+    applyInventoryMovement(connection, {
+      ...movement,
+      quantityChange: convertForRescale(
+        connection,
+        movement.productId,
+        movement.occurredAt,
+        movement.quantityChange,
+      ),
+    });
   }
   if (payload.ledgerEntry) applyLedgerEntry(connection, payload.ledgerEntry);
   // Mirror the local recordRefund post-step: a fully refunded sale is marked

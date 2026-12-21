@@ -1417,7 +1417,7 @@ export class StoreDatabase {
               reason: 'stock_count_correction',
               notes: `sold-by changed ${previous.soldBy} -> ${value.soldBy}: stock rescaled`,
             },
-            { sync: false },
+            { sync: false, derived: true },
           );
         }
         if (barcodeSetChanged) {
@@ -1666,7 +1666,7 @@ export class StoreDatabase {
   /** Movement insert without its own transaction, for callers already inside one. */
   private insertInventoryMovement(
     input: InventoryMovementInput,
-    options?: { sync?: boolean },
+    options?: { sync?: boolean; derived?: boolean },
   ): InventoryMovement {
     const value = inventoryMovementInputSchema.parse(input);
     const id = randomUUID();
@@ -1680,7 +1680,7 @@ export class StoreDatabase {
       .prepare(
         `INSERT INTO inventory_movements
             (id, operation_id, product_id, quantity_change, reason, occurred_at, device_id, related_sale_id, notes, expires_on, sequence)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sequence), 0) + 1 FROM inventory_movements))`,
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -1693,6 +1693,9 @@ export class StoreDatabase {
         value.relatedSaleId ?? null,
         value.notes,
         value.expiresOn ?? null,
+        // Derived (local-only) corrections get a NULL sequence: they never
+        // collide with synced sequences and backfill skips them.
+        options?.derived ? null : this.nextInventorySequence(),
       );
     if (options?.sync !== false) this.enqueueEntity('inventory_movement', id);
     this.addAudit('inventory.movement_added', 'product', value.productId, {
@@ -1701,6 +1704,15 @@ export class StoreDatabase {
       reason: value.reason,
     });
     return this.getMovement(id);
+  }
+
+  private nextInventorySequence(): number {
+    const row = this.connection
+      .prepare(
+        'SELECT COALESCE(MAX(sequence), 0) + 1 AS next FROM inventory_movements',
+      )
+      .get() as { next: number };
+    return Number(row.next);
   }
 
   listInventoryMovements(productId: string): InventoryMovement[] {
@@ -4978,7 +4990,7 @@ export class StoreDatabase {
       );
       enqueued += this.backfillRows(
         'inventory_movement',
-        'SELECT id FROM inventory_movements ORDER BY sequence',
+        'SELECT id FROM inventory_movements WHERE sequence IS NOT NULL ORDER BY sequence',
       );
       enqueued += this.backfillRows(
         'sale',
