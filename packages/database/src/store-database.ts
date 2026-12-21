@@ -39,6 +39,14 @@ import {
   type DailyClose,
   type DailyReport,
   type DeviceSettings,
+  type GiftCard,
+  type GiftCardCreateInput,
+  giftCardCreateInputSchema,
+  type GiftCardMovement,
+  type GiftCardMovementInput,
+  giftCardMovementInputSchema,
+  type GiftCardMovementPayload,
+  type GiftCardPayload,
   type InventoryMovement,
   type InventoryMovementInput,
   type InventoryMovementPayload,
@@ -79,6 +87,7 @@ import {
   type RemainderPayment,
   parseReceiptBarcode,
   type Sale,
+  type SalePayment,
   type SaleItemPayload,
   type SalePayload,
   type SalePaymentPayload,
@@ -2842,10 +2851,20 @@ export class StoreDatabase {
           value.payment.cashReceivedCents < totals.totalCents
         ) {
           throw new Error('Cash received is less than the amount due.');
+        } else if (value.payment.method === 'gift_card') {
+          const card = this.connection
+            .prepare('SELECT * FROM gift_cards WHERE code = ?')
+            .get(value.payment.code.trim()) as Row | undefined;
+          if (!card)
+            throw new Error(
+              `No gift card found with code ${value.payment.code.trim()}.`,
+            );
+          if (!card.active) throw new Error('That gift card is deactivated.');
         }
 
         const timestamp = now();
         const receipt = this.nextReceiptNumber('sales');
+        let giftCardForSale: string | null = null;
 
         this.connection
           .prepare(
@@ -2870,7 +2889,8 @@ export class StoreDatabase {
             customerSnapshot?.balanceAfterCents ?? null,
             benefit
               ? 'external_terminal'
-              : value.payment.method === 'integrated_card'
+              : value.payment.method === 'integrated_card' ||
+                  value.payment.method === 'gift_card'
                 ? 'immediate_payment'
                 : value.payment.method,
             kioskId ? 'kiosk' : 'manager',
@@ -3075,6 +3095,41 @@ export class StoreDatabase {
               saleId,
               `Sale #${receipt}`,
             );
+        } else if (value.payment.method === 'gift_card') {
+          const card = this.connection
+            .prepare('SELECT * FROM gift_cards WHERE code = ?')
+            .get(value.payment.code.trim()) as Row;
+          giftCardForSale = String(card.id);
+          const debit = this.connection
+            .prepare(
+              `UPDATE gift_cards SET balance_cents = balance_cents - ?, updated_at = ?
+               WHERE id = ? AND balance_cents >= ?`,
+            )
+            .run(
+              totals.totalCents,
+              timestamp,
+              String(card.id),
+              totals.totalCents,
+            );
+          if (debit.changes === 0)
+            throw new Error(
+              `Gift card ${value.payment.code.trim()} has insufficient balance.`,
+            );
+          this.connection
+            .prepare(
+              `INSERT INTO payments (id, sale_id, method, amount_cents, gift_card_id, created_at)
+               VALUES (?, ?, 'gift_card', ?, ?, ?)`,
+            )
+            .run(
+              randomUUID(),
+              saleId,
+              totals.totalCents,
+              String(card.id),
+              timestamp,
+            );
+          this.connection
+            .prepare("UPDATE sales SET status='paid' WHERE id=?")
+            .run(saleId);
         } else if (value.payment.method === 'integrated_card') {
           const txRow = this.connection
             .prepare(
@@ -3129,6 +3184,18 @@ export class StoreDatabase {
           .run(timestamp, saleId);
 
         this.enqueueEntity('sale', saleId);
+
+        if (value.payment.method === 'gift_card' && giftCardForSale) {
+          // Enqueued after the sale so replayed movements always find their
+          // referenced sale row on the receiving register.
+          this.insertGiftCardMovement(
+            giftCardForSale,
+            'redemption',
+            -totals.totalCents,
+            saleId,
+            `Sale #${receipt}`,
+          );
+        }
 
         if (value.payment.method === 'integrated_card') {
           const txRow = this.connection
@@ -3187,7 +3254,8 @@ export class StoreDatabase {
     const expectedTender =
       input.payment.method === 'snap_ebt' || input.payment.method === 'wic'
         ? 'external_terminal'
-        : input.payment.method === 'integrated_card'
+        : input.payment.method === 'integrated_card' ||
+            input.payment.method === 'gift_card'
           ? 'immediate_payment'
           : input.payment.method;
     const existingTender = String(sale.tender_type ?? '');
@@ -3448,29 +3516,7 @@ export class StoreDatabase {
             externalApproved: null,
           };
         } else {
-          salePayment = {
-            method: String(payment.method) as 'cash' | 'external_terminal',
-            amountCents: readSafeCents(
-              payment!.amount_cents,
-              'payment amount_cents',
-            ),
-            cashReceivedCents: readNullableSafeCents(
-              payment!.cash_received_cents,
-              'cash_received_cents',
-            ),
-            changeDueCents: readNullableSafeCents(
-              payment!.change_due_cents,
-              'change_due_cents',
-            ),
-            terminalReference:
-              payment!.terminal_reference === null
-                ? null
-                : String(payment!.terminal_reference),
-            externalApproved:
-              payment!.external_approved === null
-                ? null
-                : Boolean(payment!.external_approved),
-          };
+          salePayment = this.mapPaymentsRow(payment);
         }
       }
     } else {
@@ -3487,29 +3533,7 @@ export class StoreDatabase {
           externalApproved: null,
         };
       } else {
-        salePayment = {
-          method: String(payment.method) as 'cash' | 'external_terminal',
-          amountCents: readSafeCents(
-            payment!.amount_cents,
-            'payment amount_cents',
-          ),
-          cashReceivedCents: readNullableSafeCents(
-            payment!.cash_received_cents,
-            'cash_received_cents',
-          ),
-          changeDueCents: readNullableSafeCents(
-            payment!.change_due_cents,
-            'change_due_cents',
-          ),
-          terminalReference:
-            payment!.terminal_reference === null
-              ? null
-              : String(payment!.terminal_reference),
-          externalApproved:
-            payment!.external_approved === null
-              ? null
-              : Boolean(payment!.external_approved),
-        };
+        salePayment = this.mapPaymentsRow(payment);
       }
     }
 
@@ -3581,9 +3605,12 @@ export class StoreDatabase {
     if (sale.status !== 'completed' && sale.status !== 'refunded')
       throw new Error('Only completed sales can be refunded.');
     // Benefit tenders (SNAP/EBT, WIC) credit back on the external benefit
-    // terminal, so refunds record as external_terminal.
+    // terminal, so refunds record as external_terminal. Gift-card sales credit
+    // back onto the card, which is also an off-rails credit.
     const method =
-      sale.payment.method === 'snap_ebt' || sale.payment.method === 'wic'
+      sale.payment.method === 'snap_ebt' ||
+      sale.payment.method === 'wic' ||
+      sale.payment.method === 'gift_card'
         ? 'external_terminal'
         : sale.payment.method;
     const refundRows = this.connection
@@ -3637,6 +3664,7 @@ export class StoreDatabase {
     return {
       sale,
       method,
+      creditsGiftCard: sale.payment.method === 'gift_card',
       chargeReference:
         sale.payment.method === 'integrated_card'
           ? (sale.payment.chargeReference ?? null)
@@ -3757,6 +3785,13 @@ export class StoreDatabase {
     if (existing) return this.mapRefund(existing);
 
     const context = this.refundableSale(value.saleId);
+    if (
+      context.sale.payment.method === 'gift_card' &&
+      context.sale.payment.giftCardCode &&
+      !value.terminalReference?.trim()
+    ) {
+      value.terminalReference = `gift card ${context.sale.payment.giftCardCode}`;
+    }
     const validation = validateRefundRequest(context, value, processorRefundId);
     const { sale } = context;
     const { method, terminalReference } = validation;
@@ -3854,6 +3889,15 @@ export class StoreDatabase {
             value.reason,
             timestamp,
           );
+        if (sale.payment.method === 'gift_card' && sale.payment.giftCardId) {
+          this.insertGiftCardMovement(
+            sale.payment.giftCardId,
+            'adjustment',
+            calculation.amountCents,
+            null,
+            `Refund #${receiptNumber} for sale #${sale.receiptNumber}`,
+          );
+        }
         for (const line of calculation.lines) {
           const refundItemId = randomUUID();
           this.connection
@@ -3949,6 +3993,37 @@ export class StoreDatabase {
       refund = this.mapRefund(row);
     }
     return refund;
+  }
+
+  private mapPaymentsRow(payment: Row): SalePayment {
+    // Only the card id is exposed here — the spendable code stays out of
+    // sale reads (receipt lookup needs just checkout permission, and sync
+    // rebuilds the code itself in buildSalePayload).
+    let giftCardId: string | null = null;
+    if (payment.method === 'gift_card' && payment.gift_card_id != null) {
+      giftCardId = String(payment.gift_card_id);
+    }
+    return {
+      method: String(payment.method) as SalePayment['method'],
+      amountCents: readSafeCents(payment.amount_cents, 'payment amount_cents'),
+      cashReceivedCents: readNullableSafeCents(
+        payment.cash_received_cents,
+        'cash_received_cents',
+      ),
+      changeDueCents: readNullableSafeCents(
+        payment.change_due_cents,
+        'change_due_cents',
+      ),
+      terminalReference:
+        payment.terminal_reference === null
+          ? null
+          : String(payment.terminal_reference),
+      externalApproved:
+        payment.external_approved === null
+          ? null
+          : Boolean(payment.external_approved),
+      ...(giftCardId ? { giftCardId } : {}),
+    };
   }
 
   private mapRefund(row: Row): Refund {
@@ -4693,6 +4768,8 @@ export class StoreDatabase {
       auditEvents: 0,
       kiosks: 0,
       refunds: 0,
+      giftCards: 0,
+      giftCardMovements: 0,
     });
     this.connection.transaction(() => {
       let maximumCloudId = this.getSyncConfigRecord().pullCursor;
@@ -4824,7 +4901,9 @@ export class StoreDatabase {
               ? 'customers'
               : entityType === 'kiosk'
                 ? 'kiosks'
-                : null;
+                : entityType === 'gift_card'
+                  ? 'gift_cards'
+                  : null;
     if (!table) return null;
     const row = this.connection
       .prepare(
@@ -5011,6 +5090,14 @@ export class StoreDatabase {
       enqueued += this.backfillRows(
         'kiosk',
         'SELECT id FROM kiosks ORDER BY created_at, name',
+      );
+      enqueued += this.backfillRows(
+        'gift_card',
+        'SELECT id FROM gift_cards ORDER BY created_at, rowid',
+      );
+      enqueued += this.backfillRows(
+        'gift_card_movement',
+        'SELECT id FROM gift_card_movements ORDER BY created_at, rowid',
       );
       enqueued += this.backfillRows(
         'audit_event',
@@ -5981,6 +6068,8 @@ export class StoreDatabase {
     | RefundPayload
     | PaymentTransactionPayload
     | KioskPayload
+    | GiftCardPayload
+    | GiftCardMovementPayload
     | null {
     switch (entityType) {
       case 'settings':
@@ -6003,9 +6092,232 @@ export class StoreDatabase {
         return this.buildPaymentTransactionPayload(entityId);
       case 'kiosk':
         return this.buildKioskPayload(entityId);
+      case 'gift_card':
+        return this.buildGiftCardPayload(entityId);
+      case 'gift_card_movement':
+        return this.buildGiftCardMovementPayload(entityId);
       default:
         return null;
     }
+  }
+
+  // --- GIFT CARDS / STORE CREDIT ---
+
+  private mapGiftCard(row: Row): GiftCard {
+    return {
+      id: String(row.id),
+      code: String(row.code),
+      balanceCents: Number(row.balance_cents),
+      active: Boolean(row.active),
+      note: row.note === null ? null : String(row.note),
+      customerId: row.customer_id === null ? null : String(row.customer_id),
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at),
+    };
+  }
+
+  listGiftCards(): GiftCard[] {
+    const rows = this.connection
+      .prepare('SELECT * FROM gift_cards ORDER BY created_at DESC')
+      .all() as Row[];
+    return rows.map((row) => this.mapGiftCard(row));
+  }
+
+  getGiftCardByCode(code: string): GiftCard | null {
+    const row = this.connection
+      .prepare('SELECT * FROM gift_cards WHERE code = ?')
+      .get(code.trim()) as Row | undefined;
+    return row ? this.mapGiftCard(row) : null;
+  }
+
+  listGiftCardMovements(giftCardId: string): GiftCardMovement[] {
+    const rows = this.connection
+      .prepare(
+        'SELECT * FROM gift_card_movements WHERE gift_card_id = ? ORDER BY created_at DESC, rowid DESC',
+      )
+      .all(giftCardId) as Row[];
+    return rows.map((row) => ({
+      id: String(row.id),
+      giftCardId: String(row.gift_card_id),
+      kind: String(row.kind) as GiftCardMovement['kind'],
+      amountCents: Number(row.amount_cents),
+      saleId: row.sale_id === null ? null : String(row.sale_id),
+      notes: row.notes === null ? null : String(row.notes),
+      createdAt: String(row.created_at),
+    }));
+  }
+
+  private generateGiftCardCode(): string {
+    const digits = () => String(Math.floor(1000 + Math.random() * 9000));
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const code = `${digits()}-${digits()}-${digits()}`;
+      if (!this.getGiftCardByCode(code)) return code;
+    }
+    throw new Error('Could not generate a unique gift card code');
+  }
+
+  createGiftCard(input: GiftCardCreateInput): GiftCard {
+    const value = giftCardCreateInputSchema.parse(input);
+    try {
+      const id = randomUUID();
+      const code = value.code?.trim() || this.generateGiftCardCode();
+      this.connection.transaction(() => {
+        if (this.getGiftCardByCode(code))
+          throw new Error(`A gift card with code ${code} already exists.`);
+        if (value.customerId) {
+          const customer = this.connection
+            .prepare('SELECT 1 FROM customers WHERE id = ?')
+            .get(value.customerId);
+          if (!customer) throw new Error('Customer not found');
+        }
+        const timestamp = now();
+        this.connection
+          .prepare(
+            `INSERT INTO gift_cards (id, code, balance_cents, active, note, customer_id, created_at, updated_at)
+             VALUES (?, ?, 0, 1, ?, ?, ?, ?)`,
+          )
+          .run(id, code, value.note, value.customerId, timestamp, timestamp);
+        this.enqueueEntity('gift_card', id);
+        this.addAudit('gift_card.created', 'gift_card', id, { code });
+      })();
+      return this.mapGiftCard(
+        this.connection
+          .prepare('SELECT * FROM gift_cards WHERE id = ?')
+          .get(id) as Row,
+      );
+    } catch (error) {
+      throw friendlyDatabaseError(error);
+    }
+  }
+
+  private insertGiftCardMovement(
+    giftCardId: string,
+    kind: GiftCardMovement['kind'],
+    amountCents: number,
+    saleId: string | null,
+    notes: string | null,
+  ): void {
+    const movementId = randomUUID();
+    this.connection
+      .prepare(
+        `INSERT INTO gift_card_movements
+          (id, operation_id, gift_card_id, kind, amount_cents, sale_id, notes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        movementId,
+        randomUUID(),
+        giftCardId,
+        kind,
+        amountCents,
+        saleId,
+        notes,
+        now(),
+      );
+    // Balance is a derived cache = SUM(movements); converge by recomputing.
+    // updated_at is deliberately untouched: it versions the card record (code,
+    // active, note) for upsert LWW, and balance activity must not refresh it,
+    // or a stale 'active' flag would outrank a synced deactivation. The
+    // movement event carries the balance change — no card upsert is needed.
+    this.connection
+      .prepare(
+        `UPDATE gift_cards SET
+           balance_cents = (SELECT COALESCE(SUM(amount_cents), 0) FROM gift_card_movements WHERE gift_card_id = ?)
+         WHERE id = ?`,
+      )
+      .run(giftCardId, giftCardId);
+    this.enqueueEntity('gift_card_movement', movementId);
+  }
+
+  /** Add value ('load') or manually correct a balance ('adjustment'). */
+  recordGiftCardMovement(
+    giftCardId: string,
+    kind: 'load' | 'adjustment',
+    input: GiftCardMovementInput,
+  ): GiftCard {
+    const value = giftCardMovementInputSchema.parse(input);
+    if (kind === 'load' && value.amountCents <= 0)
+      throw new Error('Load amount must be positive.');
+    try {
+      this.connection.transaction(() => {
+        const card = this.connection
+          .prepare('SELECT * FROM gift_cards WHERE id = ?')
+          .get(giftCardId) as Row | undefined;
+        if (!card) throw new Error('Gift card not found');
+        if (!card.active) throw new Error('Gift card is deactivated.');
+        if (
+          value.amountCents < 0 &&
+          Number(card.balance_cents) + value.amountCents < 0
+        )
+          throw new Error('Adjustment would take the balance below zero.');
+        this.insertGiftCardMovement(
+          giftCardId,
+          kind,
+          value.amountCents,
+          null,
+          value.notes,
+        );
+        this.addAudit(`gift_card.${kind}`, 'gift_card', giftCardId, {
+          amountCents: value.amountCents,
+        });
+      })();
+      return this.mapGiftCard(
+        this.connection
+          .prepare('SELECT * FROM gift_cards WHERE id = ?')
+          .get(giftCardId) as Row,
+      );
+    } catch (error) {
+      throw friendlyDatabaseError(error);
+    }
+  }
+
+  setGiftCardActive(id: string, active: boolean): void {
+    const result = this.connection
+      .prepare('UPDATE gift_cards SET active = ?, updated_at = ? WHERE id = ?')
+      .run(active ? 1 : 0, now(), id);
+    if (result.changes === 0) throw new Error('Gift card not found');
+    this.enqueueEntity('gift_card', id);
+    this.addAudit(
+      active ? 'gift_card.activated' : 'gift_card.deactivated',
+      'gift_card',
+      id,
+      {},
+    );
+  }
+
+  private buildGiftCardPayload(id: string): GiftCardPayload | null {
+    const card = this.connection
+      .prepare('SELECT * FROM gift_cards WHERE id = ?')
+      .get(id) as Row | undefined;
+    if (!card) return null;
+    return {
+      id: String(card.id),
+      code: String(card.code),
+      active: Boolean(card.active),
+      note: card.note === null ? null : String(card.note),
+      customerId: card.customer_id === null ? null : String(card.customer_id),
+      createdAt: String(card.created_at),
+      updatedAt: String(card.updated_at),
+    };
+  }
+
+  private buildGiftCardMovementPayload(
+    id: string,
+  ): GiftCardMovementPayload | null {
+    const row = this.connection
+      .prepare('SELECT * FROM gift_card_movements WHERE id = ?')
+      .get(id) as Row | undefined;
+    if (!row) return null;
+    return {
+      id: String(row.id),
+      operationId: String(row.operation_id),
+      giftCardId: String(row.gift_card_id),
+      kind: String(row.kind) as GiftCardMovementPayload['kind'],
+      amountCents: Number(row.amount_cents),
+      saleId: row.sale_id === null ? null : String(row.sale_id),
+      notes: row.notes === null ? null : String(row.notes),
+      createdAt: String(row.created_at),
+    };
   }
 
   private buildPaymentTransactionPayload(
@@ -6202,8 +6514,19 @@ export class StoreDatabase {
 
     let payment: SalePaymentPayload = null;
     if (paymentRow) {
+      const giftCardCode =
+        paymentRow.gift_card_id === null ||
+        paymentRow.gift_card_id === undefined
+          ? null
+          : ((
+              this.connection
+                .prepare('SELECT code FROM gift_cards WHERE id = ?')
+                .get(String(paymentRow.gift_card_id)) as
+                { code: string } | undefined
+            )?.code ?? null);
       payment = {
-        method: String(paymentRow.method) as 'cash' | 'external_terminal',
+        method: String(paymentRow.method) as
+          'cash' | 'external_terminal' | 'gift_card',
         amountCents: readSafeCents(paymentRow.amount_cents, 'amount_cents'),
         cashReceivedCents: readNullableSafeCents(
           paymentRow.cash_received_cents,
@@ -6221,6 +6544,12 @@ export class StoreDatabase {
           paymentRow.external_approved === null
             ? null
             : Boolean(paymentRow.external_approved),
+        giftCardId:
+          paymentRow.gift_card_id === null ||
+          paymentRow.gift_card_id === undefined
+            ? null
+            : String(paymentRow.gift_card_id),
+        giftCardCode,
       };
     }
 

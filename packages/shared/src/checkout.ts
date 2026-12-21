@@ -7,6 +7,7 @@ export const paymentMethodSchema = z.enum([
   'integrated_card',
   'snap_ebt',
   'wic',
+  'gift_card',
 ]);
 export type PaymentMethod = z.infer<typeof paymentMethodSchema>;
 
@@ -303,6 +304,10 @@ export const completeSaleInputSchema = z.object({
       chargeReference: z.string().uuid(),
     }),
     z.object({
+      method: z.literal('gift_card'),
+      code: z.string().trim().min(1).max(50),
+    }),
+    z.object({
       method: z.literal('snap_ebt'),
       approved: z.literal(true),
       terminalReference: z.string().trim().max(100).nullable(),
@@ -568,6 +573,8 @@ export interface SalePayment {
   processorTransactionId?: string | null;
   cardBrand?: string | null;
   cardLast4?: string | null;
+  giftCardId?: string | null;
+  giftCardCode?: string | null;
 }
 
 export interface Sale {
@@ -593,4 +600,46 @@ export interface Sale {
 export interface ReceiptData {
   sale: Sale;
   settings: StoreSettings;
+}
+
+// ---------------------------------------------------------------------------
+// Gift cards / store credit
+// ---------------------------------------------------------------------------
+
+export const giftCardCreateInputSchema = z.object({
+  code: z.string().trim().min(4).max(50).optional(),
+  note: z.string().trim().max(500).nullable().default(null),
+  customerId: z.string().uuid().nullable().default(null),
+});
+export type GiftCardCreateInput = z.input<typeof giftCardCreateInputSchema>;
+
+export const giftCardMovementInputSchema = z.object({
+  amountCents: z
+    .number()
+    .int()
+    .safe()
+    .refine((v) => v !== 0),
+  notes: z.string().trim().max(500).nullable().default(null),
+});
+export type GiftCardMovementInput = z.input<typeof giftCardMovementInputSchema>;
+
+export interface GiftCard {
+  id: string;
+  code: string;
+  balanceCents: number;
+  active: boolean;
+  note: string | null;
+  customerId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GiftCardMovement {
+  id: string;
+  giftCardId: string;
+  kind: 'load' | 'redemption' | 'adjustment';
+  amountCents: number;
+  saleId: string | null;
+  notes: string | null;
+  createdAt: string;
 }

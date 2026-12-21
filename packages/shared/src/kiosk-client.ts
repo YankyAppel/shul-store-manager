@@ -157,6 +157,10 @@ export const kioskInFlightChargeSchema = z.object({
   idempotencyKey: z.string().uuid(),
   lines: z.array(kioskResolvedLineSchema).min(1).max(500),
   startedAt: z.string().datetime(),
+  /** 'gift_card' charges recover by re-posting the idempotent sale, not by
+   * polling the card charge status endpoint. */
+  kind: z.enum(['card', 'gift_card']).optional(),
+  giftCardCode: z.string().max(50).optional(),
 });
 export type KioskInFlightCharge = z.infer<typeof kioskInFlightChargeSchema>;
 
@@ -228,6 +232,17 @@ export interface KioskPublicState {
 
 export type KioskAdminResult = { ok: true } | { ok: false; message: string };
 
+export type KioskGiftCardLookup =
+  | {
+      ok: true;
+      card: { code: string; active: boolean; balanceCents: number };
+    }
+  | {
+      ok: false;
+      code: 'not-found' | 'manager-unreachable' | 'revoked' | 'error';
+      message: string;
+    };
+
 export interface KioskMainHandlers {
   getState(): Promise<KioskPublicState>;
   pair(input: KioskPairInput): Promise<KioskPublicState>;
@@ -237,6 +252,11 @@ export interface KioskMainHandlers {
   benefitCharge(
     lines: KioskCartLine[],
     method: 'snap_ebt' | 'wic',
+  ): Promise<KioskChargeResult>;
+  giftCardLookup(code: string): Promise<KioskGiftCardLookup>;
+  giftCardCharge(
+    lines: KioskCartLine[],
+    code: string,
   ): Promise<KioskChargeResult>;
   verifyAdminPin(pin: string): Promise<KioskAdminResult>;
   exitKiosk(): Promise<void>;

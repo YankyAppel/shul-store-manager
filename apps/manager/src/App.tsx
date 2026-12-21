@@ -22,6 +22,7 @@ import { SalesHistory } from './features/SalesHistory';
 import { SettingsScreen } from './features/SettingsScreen';
 import { KioskScreen } from './features/KioskScreen';
 import { CustomersScreen } from './features/customers/CustomersScreen';
+import { GiftCardsScreen } from './features/GiftCardsScreen';
 import { ReportsScreen } from './features/ReportsScreen';
 import { VendorsScreen } from './features/vendors/VendorsScreen';
 import {
@@ -41,6 +42,7 @@ type View =
   | 'inventory'
   | 'vendors'
   | 'customers'
+  | 'giftcards'
   | 'sales'
   | 'settings'
   | 'kiosk'
@@ -165,7 +167,7 @@ export function App() {
             ? 'products.edit'
             : view === 'inventory' || view === 'vendors'
               ? 'inventory.adjust'
-              : view === 'customers'
+              : view === 'customers' || view === 'giftcards'
                 ? 'customers.manage'
                 : view === 'sales'
                   ? 'sales.history'
@@ -381,6 +383,14 @@ export function App() {
               ☺ <span>Customers</span>
             </button>
           )}
+          {can('customers.manage') && (
+            <button
+              className={view === 'giftcards' ? 'active' : ''}
+              onClick={() => setView('giftcards')}
+            >
+              ◈ <span>Gift cards</span>
+            </button>
+          )}
           {can('sales.history') && (
             <button
               className={view === 'sales' ? 'active' : ''}
@@ -432,6 +442,7 @@ export function App() {
                   inventory: 'Inventory',
                   vendors: 'Vendors & ordering',
                   customers: 'Customers & Accounts',
+                  giftcards: 'Gift cards',
                   sales: 'Sales history',
                   reports: 'Daily reports',
                   settings: 'Store settings',
@@ -446,17 +457,19 @@ export function App() {
                   ? 'Completed local sales and receipt reprinting.'
                   : view === 'customers'
                     ? 'Customer balances, credit limits, account payments, and statements.'
-                    : view === 'settings'
-                      ? 'Local checkout, tax, customer credit, printers, and receipt configuration.'
-                      : view === 'kiosk'
-                        ? 'Configure and monitor LAN self-checkout kiosks.'
-                        : view === 'reports'
-                          ? 'Review sales, cash reconciliation, and daily closes.'
-                          : view === 'inventory'
-                            ? 'Receive stock and record append-only adjustments.'
-                            : view === 'vendors'
-                              ? 'Suppliers, negotiated costs, and the suggested buying list.'
-                              : `Manage your store ${view}.`}
+                    : view === 'giftcards'
+                      ? 'Issue gift cards, add value, and review balances.'
+                      : view === 'settings'
+                        ? 'Local checkout, tax, customer credit, printers, and receipt configuration.'
+                        : view === 'kiosk'
+                          ? 'Configure and monitor LAN self-checkout kiosks.'
+                          : view === 'reports'
+                            ? 'Review sales, cash reconciliation, and daily closes.'
+                            : view === 'inventory'
+                              ? 'Receive stock and record append-only adjustments.'
+                              : view === 'vendors'
+                                ? 'Suppliers, negotiated costs, and the suggested buying list.'
+                                : `Manage your store ${view}.`}
             </p>
           </div>
           <div className="header-actions">
@@ -614,6 +627,7 @@ export function App() {
             onViewSale={() => setView('sales')}
           />
         )}
+        {view === 'giftcards' && <GiftCardsScreen />}
         {view === 'sales' && (
           <SalesHistory onViewCustomer={handleNavigateToCustomer} />
         )}

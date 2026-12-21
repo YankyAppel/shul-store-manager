@@ -121,6 +121,21 @@ const api = {
         receiptNumber: 'DEMO-0002',
       },
     }),
+  giftCardLookup: () =>
+    Promise.resolve({
+      ok: true as const,
+      card: { code: '0000-0000-0000', active: true, balanceCents: 25000 },
+    }),
+  giftCardCharge: () =>
+    Promise.resolve({
+      ok: true as const,
+      outcome: {
+        status: 'approved',
+        chargeReference: 'demo-gift-card',
+        totalCents: 0,
+        receiptNumber: 'DEMO-0003',
+      },
+    }),
   scaleGetStatus: () =>
     Promise.resolve({ mode: 'simulated', connected: true, error: null }),
   scaleReadWeight: () =>

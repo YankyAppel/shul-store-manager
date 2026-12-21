@@ -307,6 +307,17 @@ const api: StoreApi = {
     printStatement: (statementData) =>
       ipcRenderer.invoke('customers:printStatement', statementData),
   },
+  giftCards: {
+    list: () => ipcRenderer.invoke('giftCards:list'),
+    lookupByCode: (code) => ipcRenderer.invoke('giftCards:lookupByCode', code),
+    movements: (giftCardId) =>
+      ipcRenderer.invoke('giftCards:movements', giftCardId),
+    create: (input) => ipcRenderer.invoke('giftCards:create', input),
+    load: (id, input) => ipcRenderer.invoke('giftCards:load', id, input),
+    adjust: (id, input) => ipcRenderer.invoke('giftCards:adjust', id, input),
+    setActive: (id, active) =>
+      ipcRenderer.invoke('giftCards:setActive', id, active),
+  },
   accountPayments: {
     record: (input) => ipcRenderer.invoke('accountPayments:record', input),
     list: (customerId) =>

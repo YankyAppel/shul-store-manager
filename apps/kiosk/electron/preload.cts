@@ -47,6 +47,10 @@ const api: KioskApi = {
   charge: (lines: KioskCartLine[]) => ipcRenderer.invoke('kiosk:charge', lines),
   benefitCharge: (lines: KioskCartLine[], method: 'snap_ebt' | 'wic') =>
     ipcRenderer.invoke('kiosk:benefitCharge', lines, method),
+  giftCardLookup: (code: string) =>
+    ipcRenderer.invoke('kiosk:giftCardLookup', code),
+  giftCardCharge: (lines: KioskCartLine[], code: string) =>
+    ipcRenderer.invoke('kiosk:giftCardCharge', lines, code),
   verifyAdminPin: (pin: string) =>
     ipcRenderer.invoke('kiosk:verifyAdminPin', pin),
   exitKiosk: () => ipcRenderer.invoke('kiosk:exit'),

@@ -2,6 +2,10 @@ import { z } from 'zod';
 import type {
   CompleteSaleInput,
   DeviceSettings,
+  GiftCard,
+  GiftCardCreateInput,
+  GiftCardMovement,
+  GiftCardMovementInput,
   ProcessorConfigInput,
   ReceiptData,
   Sale,
@@ -723,6 +727,15 @@ export interface StoreApi {
       options?: StatementOptions,
     ): Promise<CustomerStatementData>;
     printStatement(statementData: CustomerStatementData): Promise<PrintResult>;
+  };
+  giftCards: {
+    list(): Promise<GiftCard[]>;
+    lookupByCode(code: string): Promise<GiftCard | null>;
+    movements(giftCardId: string): Promise<GiftCardMovement[]>;
+    create(input: GiftCardCreateInput): Promise<GiftCard>;
+    load(id: string, input: GiftCardMovementInput): Promise<GiftCard>;
+    adjust(id: string, input: GiftCardMovementInput): Promise<GiftCard>;
+    setActive(id: string, active: boolean): Promise<void>;
   };
   accountPayments: {
     record(input: RecordAccountPaymentInput): Promise<AccountPayment>;

@@ -14,6 +14,7 @@ import {
   kioskAdminVerifyRequestSchema,
   kioskBenefitRequestSchema,
   kioskChargeRequestSchema,
+  kioskGiftCardChargeRequestSchema,
   kioskPairRequestSchema,
   kioskPriceRequestSchema,
   SCRYPT_DK_LEN,
@@ -452,6 +453,53 @@ export class KioskServer {
                 approved: true,
                 terminalReference: null,
               },
+            },
+            undefined,
+            kiosk.id,
+          );
+        } catch (saleError) {
+          return json(res, 400, {
+            error:
+              saleError instanceof Error ? saleError.message : 'Sale failed.',
+          });
+        }
+        return json(res, 200, {
+          status: 'approved',
+          totalCents: sale.totalCents,
+          receiptNumber: sale.receiptNumber,
+        });
+      }
+
+      const giftCardMatch = url.pathname.match(
+        /^\/api\/gift-cards\/([^/]{1,50})$/,
+      );
+      if (req.method === 'GET' && giftCardMatch) {
+        const card = this.db.getGiftCardByCode(
+          decodeURIComponent(giftCardMatch[1]!),
+        );
+        if (!card) return json(res, 404, { error: 'No gift card found.' });
+        return json(res, 200, {
+          code: card.code,
+          active: card.active,
+          balanceCents: card.balanceCents,
+        });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/gift-card-charges') {
+        const input = kioskGiftCardChargeRequestSchema.parse(
+          await readBody(req),
+        );
+        let sale;
+        try {
+          sale = this.db.completeSale(
+            {
+              completionKey: input.completionKey,
+              lines: input.lines.map((line) => ({
+                productId: line.productId,
+                quantity: line.quantity,
+                barcodeUsed: line.barcodeUsed,
+              })),
+              payment: { method: 'gift_card', code: input.code },
             },
             undefined,
             kiosk.id,
