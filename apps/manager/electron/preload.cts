@@ -197,6 +197,15 @@ const api: StoreApi = {
         ipcRenderer.removeListener('purchaseOrders:changed', handler);
     },
   },
+  pickupOrders: {
+    list: () => ipcRenderer.invoke('pickupOrders:list'),
+    updateStatus: (id, status) =>
+      ipcRenderer.invoke('pickupOrders:updateStatus', id, status),
+  },
+  ordering: {
+    get: () => ipcRenderer.invoke('ordering:get'),
+    save: (input) => ipcRenderer.invoke('ordering:save', input),
+  },
   email: {
     status: () => ipcRenderer.invoke('email:status'),
     save: (config) => ipcRenderer.invoke('email:save', config),

@@ -60,6 +60,7 @@ import {
   purchaseOrderInputSchema,
   purchaseOrderPortalUrl,
   purchaseOrderSentViaSchema,
+  pickupOrderStatusSchema,
   receivePurchaseOrderInputSchema,
   type PurchaseOrder,
   vendorInputSchema,
@@ -272,6 +273,10 @@ export const channelRequirements: Record<string, IpcRequirement> = {
   'purchaseOrders:receive': 'inventory.adjust',
   'purchaseOrders:cancel': 'inventory.adjust',
   'purchaseOrders:retryEmail': 'inventory.adjust',
+  'pickupOrders:list': 'checkout',
+  'pickupOrders:updateStatus': 'checkout',
+  'ordering:get': 'owner',
+  'ordering:save': 'owner',
   'email:status': 'owner',
   'email:save': 'owner',
   'email:clear': 'owner',
@@ -1110,6 +1115,35 @@ function registerIpc(): void {
           z.string().trim().min(1).max(200).parse(name),
         )
         .catch(() => null),
+  );
+  ipcMain.handle('ordering:get', async () => {
+    if (!cloudAccount?.isAccountSyncConfigured())
+      return { orderSlug: null, enabled: false, url: null };
+    return {
+      ...(await cloudAccount.getOrderingSettings()),
+      url: await cloudAccount.orderingUrl(),
+    };
+  });
+  ipcMain.handle('ordering:save', (_event, input) =>
+    cloudAccount.saveOrderingSettings(
+      z
+        .object({
+          orderSlug: z.string().trim().max(61).optional(),
+          enabled: z.boolean().optional(),
+        })
+        .parse(input),
+    ),
+  );
+  ipcMain.handle('pickupOrders:list', () =>
+    cloudAccount?.isAccountSyncConfigured()
+      ? cloudAccount.listPickupOrders()
+      : [],
+  );
+  ipcMain.handle('pickupOrders:updateStatus', (_event, orderId, status) =>
+    cloudAccount.updatePickupOrderStatus(
+      z.string().uuid().parse(orderId),
+      pickupOrderStatusSchema.parse(status),
+    ),
   );
   ipcMain.handle('staff:list', () => database.listStaffAccounts());
   ipcMain.handle('staff:create', (_event, input) =>

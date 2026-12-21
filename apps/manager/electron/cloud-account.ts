@@ -7,7 +7,11 @@ import type {
 } from '@shul-store/shared';
 import {
   cloudEntitlementSchema,
+  pickupOrderStatusSchema,
   type BarcodeSuggestion,
+  type OrderingSettings,
+  type PickupOrder,
+  type PickupOrderStatus,
   type CatalogVendor,
   type CatalogVendorMerge,
   type CatalogVendorProduct,
@@ -480,7 +484,19 @@ export class CloudAccountManager {
         throw new Error('Your session expired. Please sign in again.');
       }
     }
-    if (!response.ok) throw new Error('Store account request failed.');
+    if (!response.ok) {
+      const detail = (await response.json().catch(() => null)) as {
+        error?: unknown;
+        msg?: unknown;
+      } | null;
+      const message =
+        typeof detail?.error === 'string'
+          ? detail.error
+          : typeof detail?.msg === 'string'
+            ? detail.msg
+            : null;
+      throw new Error(message ?? 'Store account request failed.');
+    }
     return response;
   }
   private async fetchEntitlement(): Promise<void> {
@@ -678,5 +694,106 @@ export class CloudAccountManager {
     });
     const value = (await response.json()) as { vendor: CatalogVendor };
     return value.vendor;
+  }
+
+  /** PostgREST call against the store's Supabase project as the owner. */
+  private async restRequest(
+    path: string,
+    method: string,
+    body?: unknown,
+  ): Promise<Response> {
+    await this.load();
+    const config = await this.getSupabaseConfig();
+    await this.getAccessToken();
+    const send = () =>
+      this.fetchImpl(`${config.supabaseUrl}/rest/v1/${path}`, {
+        method,
+        headers: {
+          apikey: config.supabaseAnonKey,
+          Authorization: `Bearer ${this.stored.accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    let response = await send();
+    if (response.status === 401) {
+      await this.refreshToken();
+      response = await send();
+    }
+    if (!response.ok) throw new Error('Store request failed.');
+    return response;
+  }
+
+  /** Public ordering settings (slug + enabled) from the site API. */
+  async getOrderingSettings(): Promise<OrderingSettings> {
+    const response = await this.request('/api/store/ordering', 'GET');
+    const value = (await response.json()) as {
+      orderSlug?: unknown;
+      enabled?: unknown;
+    };
+    return {
+      orderSlug: typeof value.orderSlug === 'string' ? value.orderSlug : null,
+      enabled: value.enabled === true,
+    };
+  }
+
+  async saveOrderingSettings(patch: {
+    orderSlug?: string | undefined;
+    enabled?: boolean | undefined;
+  }): Promise<void> {
+    await this.request('/api/store/ordering', 'POST', patch);
+  }
+
+  /** The public ordering link customers use (null until a slug is set). */
+  async orderingUrl(): Promise<string | null> {
+    const settings = await this.getOrderingSettings();
+    if (!settings.orderSlug) return null;
+    return `${this.stored.siteUrl}/order?store=${encodeURIComponent(settings.orderSlug)}`;
+  }
+
+  /** Open pickup orders (pending + ready), oldest first. */
+  async listPickupOrders(): Promise<PickupOrder[]> {
+    const storeId = this.stored.storeId;
+    if (!storeId) return [];
+    const response = await this.restRequest(
+      `store_orders?store_id=eq.${storeId}` +
+        `&status=in.(pending,ready)&order=created_at.asc` +
+        `&select=id,order_number,status,customer_name,customer_phone,notes,total_cents,created_at,` +
+        `items:store_order_items(id,product_id,name,quantity,unit_price_cents,line_total_cents)`,
+      'GET',
+    );
+    const rows = (await response.json()) as Array<Record<string, unknown>>;
+    return rows.map((row) => ({
+      id: String(row.id),
+      orderNumber: Number(row.order_number),
+      status: pickupOrderStatusSchema.parse(row.status),
+      customerName: String(row.customer_name ?? ''),
+      customerPhone:
+        typeof row.customer_phone === 'string' ? row.customer_phone : null,
+      notes: typeof row.notes === 'string' ? row.notes : null,
+      totalCents: Number(row.total_cents ?? 0),
+      createdAt: String(row.created_at ?? ''),
+      items: ((row.items as Array<Record<string, unknown>>) ?? []).map(
+        (item) => ({
+          id: String(item.id),
+          productId: String(item.product_id),
+          name: String(item.name ?? ''),
+          quantity: Number(item.quantity ?? 0),
+          unitPriceCents: Number(item.unit_price_cents ?? 0),
+          lineTotalCents: Number(item.line_total_cents ?? 0),
+        }),
+      ),
+    }));
+  }
+
+  async updatePickupOrderStatus(
+    orderId: string,
+    status: PickupOrderStatus,
+  ): Promise<void> {
+    await this.restRequest(
+      `store_orders?id=eq.${orderId}&store_id=eq.${this.stored.storeId}`,
+      'PATCH',
+      { status, updated_at: new Date().toISOString() },
+    );
   }
 }

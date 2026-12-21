@@ -23,6 +23,7 @@ import { SettingsScreen } from './features/SettingsScreen';
 import { KioskScreen } from './features/KioskScreen';
 import { CustomersScreen } from './features/customers/CustomersScreen';
 import { GiftCardsScreen } from './features/GiftCardsScreen';
+import { PickupOrdersScreen } from './features/PickupOrdersScreen';
 import { ReportsScreen } from './features/ReportsScreen';
 import { VendorsScreen } from './features/vendors/VendorsScreen';
 import {
@@ -44,6 +45,7 @@ type View =
   | 'customers'
   | 'giftcards'
   | 'sales'
+  | 'pickup'
   | 'settings'
   | 'kiosk'
   | 'reports';
@@ -75,6 +77,7 @@ export function App() {
     Product | undefined
   >();
   const [stockCountOpen, setStockCountOpen] = useState(false);
+  const [pendingPickupCount, setPendingPickupCount] = useState(0);
   const [labelProductIds, setLabelProductIds] = useState<
     string[] | undefined
   >();
@@ -212,6 +215,28 @@ export function App() {
         : product.stockQuantity <= 0,
     [],
   );
+
+  // Pending online pickup orders badge — light poll, best-effort.
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => {
+      window.storeApi.pickupOrders
+        .list()
+        .then((orders) => {
+          if (!cancelled)
+            setPendingPickupCount(
+              orders.filter((order) => order.status === 'pending').length,
+            );
+        })
+        .catch(() => {});
+    };
+    load();
+    const timer = window.setInterval(load, 30_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, []);
 
   const lowStockProducts = useMemo(
     () => products.filter((product) => product.active && isLowStock(product)),
@@ -391,6 +416,17 @@ export function App() {
               ◈ <span>Gift cards</span>
             </button>
           )}
+          {can('checkout') && (
+            <button
+              className={view === 'pickup' ? 'active' : ''}
+              onClick={() => setView('pickup')}
+            >
+              ▤ <span>Pickup orders</span>
+              {pendingPickupCount > 0 && (
+                <span className="nav-badge">{pendingPickupCount}</span>
+              )}
+            </button>
+          )}
           {can('sales.history') && (
             <button
               className={view === 'sales' ? 'active' : ''}
@@ -444,6 +480,7 @@ export function App() {
                   customers: 'Customers & Accounts',
                   giftcards: 'Gift cards',
                   sales: 'Sales history',
+                  pickup: 'Pickup orders',
                   reports: 'Daily reports',
                   settings: 'Store settings',
                   kiosk: 'Kiosk',
@@ -453,23 +490,25 @@ export function App() {
             <p>
               {view === 'checkout'
                 ? 'Fast local sales by barcode or search.'
-                : view === 'sales'
-                  ? 'Completed local sales and receipt reprinting.'
-                  : view === 'customers'
-                    ? 'Customer balances, credit limits, account payments, and statements.'
-                    : view === 'giftcards'
-                      ? 'Issue gift cards, add value, and review balances.'
-                      : view === 'settings'
-                        ? 'Local checkout, tax, customer credit, printers, and receipt configuration.'
-                        : view === 'kiosk'
-                          ? 'Configure and monitor LAN self-checkout kiosks.'
-                          : view === 'reports'
-                            ? 'Review sales, cash reconciliation, and daily closes.'
-                            : view === 'inventory'
-                              ? 'Receive stock and record append-only adjustments.'
-                              : view === 'vendors'
-                                ? 'Suppliers, negotiated costs, and the suggested buying list.'
-                                : `Manage your store ${view}.`}
+                : view === 'pickup'
+                  ? 'Orders customers placed online for pickup.'
+                  : view === 'sales'
+                    ? 'Completed local sales and receipt reprinting.'
+                    : view === 'customers'
+                      ? 'Customer balances, credit limits, account payments, and statements.'
+                      : view === 'giftcards'
+                        ? 'Issue gift cards, add value, and review balances.'
+                        : view === 'settings'
+                          ? 'Local checkout, tax, customer credit, printers, and receipt configuration.'
+                          : view === 'kiosk'
+                            ? 'Configure and monitor LAN self-checkout kiosks.'
+                            : view === 'reports'
+                              ? 'Review sales, cash reconciliation, and daily closes.'
+                              : view === 'inventory'
+                                ? 'Receive stock and record append-only adjustments.'
+                                : view === 'vendors'
+                                  ? 'Suppliers, negotiated costs, and the suggested buying list.'
+                                  : `Manage your store ${view}.`}
             </p>
           </div>
           <div className="header-actions">
@@ -628,6 +667,7 @@ export function App() {
           />
         )}
         {view === 'giftcards' && <GiftCardsScreen />}
+        {view === 'pickup' && <PickupOrdersScreen />}
         {view === 'sales' && (
           <SalesHistory onViewCustomer={handleNavigateToCustomer} />
         )}

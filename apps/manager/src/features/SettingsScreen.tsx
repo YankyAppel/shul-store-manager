@@ -14,6 +14,7 @@ import { fileToLogoDataUrl } from '../utils/logo';
 import { CloudBackupSection } from './CloudBackupSection';
 import { CloudAccountSection } from './CloudAccountSection';
 import { LocalBackupSection } from './LocalBackupSection';
+import { OnlineOrderingSection } from './OnlineOrderingSection';
 import { EmailAccountSection } from './EmailAccountSection';
 import { StaffSection } from './StaffSection';
 import { Explain } from '../components/Explain';
@@ -27,6 +28,7 @@ type SettingsTab =
   | 'printers'
   | 'hardware'
   | 'processors'
+  | 'online'
   | 'order-emails';
 
 const SETTINGS_TABS: [SettingsTab, string][] = [
@@ -38,6 +40,7 @@ const SETTINGS_TABS: [SettingsTab, string][] = [
   ['printers', 'Printers'],
   ['hardware', 'Hardware'],
   ['processors', 'Payment processors'],
+  ['online', 'Online ordering'],
   ['order-emails', 'Order emails'],
 ];
 
@@ -1671,6 +1674,7 @@ export function SettingsScreen() {
         </>
       )}
 
+      {tab === 'online' && <OnlineOrderingSection />}
       {tab === 'staff' && <StaffSection />}
     </>
   );
