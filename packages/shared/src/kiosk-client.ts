@@ -157,6 +157,10 @@ export const kioskInFlightChargeSchema = z.object({
   idempotencyKey: z.string().uuid(),
   lines: z.array(kioskResolvedLineSchema).min(1).max(500),
   startedAt: z.string().datetime(),
+  /** 'gift_card' charges recover by re-posting the idempotent sale, not by
+   * polling the card charge status endpoint. */
+  kind: z.enum(['card', 'gift_card']).optional(),
+  giftCardCode: z.string().max(50).optional(),
 });
 export type KioskInFlightCharge = z.infer<typeof kioskInFlightChargeSchema>;
 

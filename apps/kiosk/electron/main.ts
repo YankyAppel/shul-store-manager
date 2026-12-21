@@ -1144,6 +1144,55 @@ async function pollInFlight(): Promise<void> {
     return;
   }
   if (!token) return;
+  if (inFlight.kind === 'gift_card' && inFlight.giftCardCode) {
+    // Gift-card sales are idempotent on the completion key: re-posting
+    // either completes the sale or replays the one that already landed.
+    try {
+      const response = await request('/api/gift-card-charges', {
+        method: 'POST',
+        body: JSON.stringify({
+          code: inFlight.giftCardCode,
+          completionKey: inFlight.chargeReference,
+          lines: inFlight.lines,
+        }),
+      });
+      if (!response.ok) {
+        // The manager answered but rejected the sale — the card was not
+        // debited, so release the lock instead of retrying forever.
+        const outcome = kioskChargeOutcomeSchema.parse({
+          status: 'error',
+          chargeReference: inFlight.chargeReference,
+          totalCents: 0,
+          errorMessage: await responseError(response),
+        });
+        connection = 'online';
+        chargeRetryDelay = CHARGE_RETRY_MS;
+        await finishCharge(outcome);
+        return;
+      }
+      const body = (await response.json()) as {
+        totalCents: number;
+        receiptNumber?: string;
+      };
+      const outcome = kioskChargeOutcomeSchema.parse({
+        status: 'approved',
+        chargeReference: inFlight.chargeReference,
+        totalCents: body.totalCents,
+        receiptNumber: body.receiptNumber,
+      });
+      connection = 'online';
+      chargeRetryDelay = CHARGE_RETRY_MS;
+      await finishCharge(outcome);
+    } catch (error) {
+      if (error instanceof RevokedError) return;
+      connection = 'manager-unreachable';
+      await persist();
+      publish();
+      scheduleChargePoll(chargeRetryDelay);
+      chargeRetryDelay = Math.min(chargeRetryDelay * 2, 60000);
+    }
+    return;
+  }
   try {
     const response = await request(`/api/charges/${inFlight.chargeReference}`, {
       method: 'GET',
@@ -1481,6 +1530,21 @@ async function giftCardCharge(
       return { ok: false, code: 'error', message };
     }
   }
+  // Record an in-flight charge keyed by the completion key so a lost
+  // response goes through the same recovery flow as a card charge — the
+  // poller re-posts this idempotent request instead of the shopper paying
+  // again with another tender.
+  const inFlight: KioskInFlightCharge = {
+    chargeReference: completionKey,
+    idempotencyKey: completionKey,
+    lines: resolved.lines,
+    startedAt: new Date().toISOString(),
+    kind: 'gift_card',
+    giftCardCode: code.trim(),
+  };
+  state.inFlightCharge = inFlight;
+  await persist();
+  publish();
   try {
     const response = await request('/api/gift-card-charges', {
       method: 'POST',
@@ -1490,27 +1554,37 @@ async function giftCardCharge(
         lines: resolved.lines,
       }),
     });
-    if (!response.ok)
+    if (!response.ok) {
+      // A business-rule rejection means completeSale rolled back — nothing
+      // is pending, so release the charge lock and report the error.
+      state.inFlightCharge = null;
+      await persist();
+      publish();
       return {
         ok: false,
         code: 'error',
         message: await responseError(response),
       };
+    }
     const body = (await response.json()) as {
       totalCents: number;
       receiptNumber?: string;
     };
     const outcome = kioskChargeOutcomeSchema.parse({
       status: 'approved',
-      chargeReference: randomUUID(),
+      chargeReference: completionKey,
       totalCents: body.totalCents,
       receiptNumber: body.receiptNumber,
     });
     pendingGiftCard = null;
+    await finishCharge(outcome);
     return { ok: true, outcome };
   } catch (error) {
     if (error instanceof RevokedError)
       return { ok: false, code: 'revoked', message: error.message };
+    // The response never arrived; keep the in-flight record and let the
+    // poller re-post the same completion key until the manager answers.
+    scheduleChargePoll();
     return {
       ok: false,
       code: 'manager-unreachable',
