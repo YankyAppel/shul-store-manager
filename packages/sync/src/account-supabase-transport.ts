@@ -36,6 +36,8 @@ function restBase(input: string): string {
 }
 
 function describe(status: number, action: string): string {
+  if (status === 403 && action === 'Registering this device')
+    return `${action} failed: this store's plan only covers one device — an active subscription is needed to add more.`;
   if (status === 401 || status === 403)
     return `${action} failed: authentication was rejected.`;
   if (status === 404)
