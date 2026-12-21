@@ -213,6 +213,17 @@ export class AccountSupabaseTransport implements SyncTransport {
     throw new Error('Could not claim a unique cloud device prefix.');
   }
 
+  /** Release a claimed registration, e.g. when setup fails after claiming,
+   *  so the plan slot is free for a replacement device. */
+  async releaseDevice(storeId: string, deviceId: string): Promise<void> {
+    await this.request(
+      `${this.baseUrl}/store_devices?store_id=eq.${encodeURIComponent(storeId)}` +
+        `&device_id=eq.${encodeURIComponent(deviceId)}`,
+      { method: 'DELETE' },
+      'Releasing this device registration',
+    );
+  }
+
   private async fetchRows<T extends unknown[] = AccountEventRow[]>(
     url: string,
     action: string,

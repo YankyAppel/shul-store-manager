@@ -886,13 +886,22 @@ async function finishCloudSignIn(
     deviceId,
     'kiosk',
   );
-  const restored = await restoreFromCloud(
-    localDatabase,
-    cloudTransport,
-    storeId,
-  );
-  if (!restored.ok && !restored.message.includes('No cloud events'))
+  let restored: Awaited<ReturnType<typeof restoreFromCloud>>;
+  try {
+    restored = await restoreFromCloud(localDatabase, cloudTransport, storeId);
+  } catch (error) {
+    // Free the plan slot so a replacement kiosk can register.
+    await cloudTransport
+      .releaseDevice(storeId, deviceId)
+      .catch(() => undefined);
+    throw error;
+  }
+  if (!restored.ok && !restored.message.includes('No cloud events')) {
+    await cloudTransport
+      .releaseDevice(storeId, deviceId)
+      .catch(() => undefined);
     throw new Error(restored.message);
+  }
   localDatabase.setDeviceReceiptPrefix(prefix);
   localDatabase.applySyncCredentials({
     enabled: true,
