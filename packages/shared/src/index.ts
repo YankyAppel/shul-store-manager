@@ -44,6 +44,11 @@ import type {
   SuspendSaleInput,
 } from './counter.js';
 import type { SalePrice, SalePriceInput } from './pricing.js';
+import type {
+  OrderingSettings,
+  PickupOrder,
+  PickupOrderStatus,
+} from './pickup-orders.js';
 import type { ExpiringBatch, StockCount, StockCountLine } from './stocktake.js';
 import type {
   EslProbeResult,
@@ -111,6 +116,7 @@ export * from './ui-helpers.js';
 export * from './ipc-requirements.js';
 export * from './vendors.js';
 export * from './purchase-orders.js';
+export * from './pickup-orders.js';
 
 const name = z.string().trim().min(1).max(200);
 const optionalName = z.string().trim().max(200).nullable().optional();
@@ -527,6 +533,16 @@ export interface StoreApi {
     retryEmail(id: string): Promise<PurchaseOrderSummary>;
     /** Fires when the background mail worker updates an order's email state. */
     subscribe(listener: () => void): () => void;
+  };
+  pickupOrders: {
+    /** Open online pickup orders (pending + ready), oldest first. */
+    list(): Promise<PickupOrder[]>;
+    updateStatus(id: string, status: PickupOrderStatus): Promise<void>;
+  };
+  ordering: {
+    /** Public ordering settings + the customer-facing order link. */
+    get(): Promise<OrderingSettings & { url: string | null }>;
+    save(input: { orderSlug?: string; enabled?: boolean }): Promise<void>;
   };
   email: {
     status(): Promise<EmailConfigStatus>;

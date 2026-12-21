@@ -12,9 +12,11 @@ import {
   type Sale,
   type StoreSettings,
   type PaymentTransactionPayload,
+  type PickupOrder,
   type StoredImage,
 } from '@shul-store/shared';
 import { CustomerEditorModal } from './customers/CustomerEditorModal';
+import { onPickupOrderForCheckout } from './pickup-order-bus';
 import { formatMoney, formatQuantity } from '../utils/formatters';
 
 const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
@@ -62,6 +64,42 @@ export function CheckoutScreen({
   const [cart, setCart] = useState<CartLine[]>([]);
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
+
+  // Pickup orders sent from the Pickup orders screen load at their
+  // order-time prices so the customer pays the quoted total.
+  useEffect(
+    () =>
+      onPickupOrderForCheckout((order) => {
+        const missing: string[] = [];
+        const lines: CartLine[] = [];
+        for (const item of order.items) {
+          const product = products.find((p) => p.id === item.productId);
+          if (!product || !product.active) {
+            missing.push(item.name);
+            continue;
+          }
+          lines.push({
+            product,
+            quantity: item.quantity,
+            barcodeUsed: null,
+            priceOverrideCents: item.unitPriceCents,
+          });
+        }
+        setCart(lines);
+        setPickupOrder(order);
+        setError(
+          missing.length
+            ? `Order #${order.orderNumber}: unavailable items skipped: ${missing.join(', ')} — add them manually.`
+            : `Order #${order.orderNumber} loaded — charge ${order.customerName} when they pay.`,
+        );
+      }),
+    [products],
+  );
+
+  const [pickupOrder, setPickupOrder] = useState<PickupOrder | null>(null);
+  useEffect(() => {
+    if (cart.length === 0) setPickupOrder(null);
+  }, [cart]);
   const [payment, setPayment] = useState<
     | 'cash'
     | 'external_terminal'
@@ -299,8 +337,7 @@ export function CheckoutScreen({
   }
 
   function lineUnitCents(line: CartLine): number {
-    if (line.priceOverrideCents !== undefined && line.quantity === 1)
-      return line.priceOverrideCents;
+    if (line.priceOverrideCents !== undefined) return line.priceOverrideCents;
     return line.product.salePriceCents ?? line.product.sellingPriceCents;
   }
 
@@ -394,7 +431,17 @@ export function CheckoutScreen({
 
   const benefit =
     (payment === 'snap_ebt' || payment === 'wic') && settings
-      ? benefitEligibility(cart, settings, payment)
+      ? benefitEligibility(
+          cart.map((line) => ({
+            product:
+              line.priceOverrideCents !== undefined
+                ? { ...line.product, salePriceCents: line.priceOverrideCents }
+                : line.product,
+            quantity: line.quantity,
+          })),
+          settings,
+          payment,
+        )
       : null;
   const benefitEligibleCents = benefit?.eligibleSubtotalCents ?? 0;
   const benefitWaivedTaxCents = benefit?.waivedTaxCents ?? 0;
@@ -905,6 +952,16 @@ export function CheckoutScreen({
           />
         </form>
         {error && <div className="alert">{error}</div>}
+        {pickupOrder &&
+          totals &&
+          totals.totalCents !== pickupOrder.totalCents && (
+            <div className="alert">
+              Order #{pickupOrder.orderNumber} was quoted{' '}
+              {money(pickupOrder.totalCents)} — the register total is{' '}
+              {money(totals.totalCents)} because tax or prices changed since the
+              order was placed.
+            </div>
+          )}
         <div className="search-results">
           {matches.map((product) => (
             <button key={product.id} onClick={() => add(product)}>
