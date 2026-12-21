@@ -101,11 +101,47 @@ export function SalesHistory({
         quantity: refundQuantities[item.id] ?? 0,
         restocked: refundRestocked[item.id] ?? true,
       }));
-    return lines.length > 0 ? calculateRefund(lines) : null;
+    if (lines.length === 0) return null;
+    try {
+      return calculateRefund(lines);
+    } catch {
+      return null;
+    }
+  }
+
+  function refundSelectionError() {
+    if (!refundable) return null;
+    const lines = refundable.items
+      .filter((item) => (refundQuantities[item.id] ?? 0) > 0)
+      .map((item) => ({
+        saleItemId: item.id,
+        productName: item.productName,
+        soldQuantity: item.quantity,
+        saleLineSubtotalCents: item.lineSubtotalCents,
+        saleLineTaxCents: item.taxCents,
+        saleLineTotalCents: item.lineTotalCents,
+        refundedQuantity: item.refundedQuantity,
+        subtotalAlreadyRefundedCents: item.subtotalRefundedCents,
+        taxAlreadyRefundedCents: item.taxRefundedCents,
+        quantity: refundQuantities[item.id] ?? 0,
+        restocked: refundRestocked[item.id] ?? true,
+      }));
+    if (lines.length === 0) return null;
+    try {
+      calculateRefund(lines);
+      return null;
+    } catch (reason) {
+      return messageFrom(reason);
+    }
   }
 
   async function recordRefund() {
     if (!refundable) return;
+    const selectionError = refundSelectionError();
+    if (selectionError) {
+      setRefundError(selectionError);
+      return;
+    }
     const calculation = refundCalculation();
     if (!calculation) {
       setRefundError('Select at least one item to return.');
@@ -322,8 +358,13 @@ export function SalesHistory({
     }
   }
 
+  // Weighed items can leave a sub-milli rounding remainder after partial
+  // refunds; snap to the same 3-decimal precision the refund math uses.
   const returnableItems =
-    refundable?.items.filter((item) => item.remainingQuantity > 0) ?? [];
+    refundable?.items.filter(
+      (item) => Math.round(item.remainingQuantity * 1000) > 0,
+    ) ?? [];
+  const snapQty = (qty: number) => Math.round(qty * 1000) / 1000;
 
   return (
     <div className="sales-history">
@@ -694,7 +735,7 @@ export function SalesHistory({
                         Object.fromEntries(
                           returnableItems.map((item) => [
                             item.id,
-                            item.remainingQuantity,
+                            snapQty(item.remainingQuantity),
                           ]),
                         ),
                       )
@@ -716,6 +757,9 @@ export function SalesHistory({
                         : 'Refund with cash from the drawer.'}
               </p>
               {refundError && <div className="alert">{refundError}</div>}
+              {!refundError && refundSelectionError() && (
+                <div className="alert">{refundSelectionError()}</div>
+              )}
               {returnableItems.length === 0 ? (
                 <p className="muted">
                   Everything on this sale has already been refunded.
@@ -741,7 +785,7 @@ export function SalesHistory({
                           )}{' '}
                           · Remaining{' '}
                           {formatQuantity(
-                            item.remainingQuantity,
+                            snapQty(item.remainingQuantity),
                             item.soldBy,
                             item.unit,
                           )}
@@ -757,13 +801,13 @@ export function SalesHistory({
                             type="number"
                             min={0}
                             step={item.soldBy === 'weight' ? '0.001' : '1'}
-                            max={item.remainingQuantity}
+                            max={snapQty(item.remainingQuantity)}
                             value={refundQuantities[item.id] ?? 0}
                             onChange={(event) =>
                               setRefundQuantities({
                                 ...refundQuantities,
                                 [item.id]: Math.min(
-                                  item.remainingQuantity,
+                                  snapQty(item.remainingQuantity),
                                   Math.max(0, Number(event.target.value) || 0),
                                 ),
                               })
@@ -775,7 +819,7 @@ export function SalesHistory({
                             onClick={() =>
                               setRefundQuantities({
                                 ...refundQuantities,
-                                [item.id]: item.remainingQuantity,
+                                [item.id]: snapQty(item.remainingQuantity),
                               })
                             }
                           >
