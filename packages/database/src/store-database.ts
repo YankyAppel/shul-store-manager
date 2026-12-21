@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID, scryptSync } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { SqliteDatabase } from './sqlite.js';
 import { PaymentService } from './payment-service.js';
@@ -47,6 +47,7 @@ import {
   giftCardMovementInputSchema,
   type GiftCardMovementPayload,
   type GiftCardPayload,
+  type ImagePayload,
   type InventoryMovement,
   type InventoryMovementInput,
   type InventoryMovementPayload,
@@ -155,6 +156,14 @@ import { PurchaseOrderStore } from './purchase-orders.js';
 
 type Row = Record<string, unknown>;
 const now = (): string => new Date().toISOString();
+
+/** Allowed extensions for synced image files, keyed by MIME type. */
+const SYNCED_IMAGE_EXTENSIONS: Record<string, string> = {
+  'image/png': '.png',
+  'image/jpeg': '.jpg',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+};
 
 export interface RefundIntent {
   operationId: string;
@@ -1751,19 +1760,40 @@ export class StoreDatabase {
     byteSize: number;
     sha256: string;
   }): void {
-    this.connection
-      .prepare(
-        'INSERT INTO images (id, relative_path, original_name, mime_type, byte_size, sha256, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      )
-      .run(
-        image.id,
-        image.relativePath,
-        image.originalName,
-        image.mimeType,
-        image.byteSize,
-        image.sha256,
-        now(),
-      );
+    this.connection.transaction(() => {
+      this.connection
+        .prepare(
+          'INSERT INTO images (id, relative_path, original_name, mime_type, byte_size, sha256, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        )
+        .run(
+          image.id,
+          image.relativePath,
+          image.originalName,
+          image.mimeType,
+          image.byteSize,
+          image.sha256,
+          now(),
+        );
+      this.enqueueEntity('image', image.id);
+    })();
+  }
+
+  /**
+   * Writes synced image bytes into this device's image directory and returns
+   * the relative path to store. Images land as `<id>.<ext>` so they follow the
+   * same naming local uploads use; the sender's path is never trusted.
+   */
+  private storeSyncedImageFile(payload: ImagePayload): string | null {
+    if (!this.imageDirectory || !payload.dataBase64) return null;
+    const extension = SYNCED_IMAGE_EXTENSIONS[payload.mimeType];
+    if (!extension) return null;
+    mkdirSync(this.imageDirectory, { recursive: true });
+    const relativePath = `${payload.id}${extension}`;
+    writeFileSync(
+      path.join(this.imageDirectory, relativePath),
+      Buffer.from(payload.dataBase64, 'base64'),
+    );
+    return relativePath;
   }
 
   getImagePath(id: string): string | null {
@@ -4771,6 +4801,7 @@ export class StoreDatabase {
       refunds: 0,
       giftCards: 0,
       giftCardMovements: 0,
+      images: 0,
     });
     this.connection.transaction(() => {
       let maximumCloudId = this.getSyncConfigRecord().pullCursor;
@@ -4856,7 +4887,9 @@ export class StoreDatabase {
         // roll back just that event, log it, and keep going.
         this.connection.exec('SAVEPOINT pulled_event');
         try {
-          applyOne(this.connection, event, counts());
+          applyOne(this.connection, event, counts(), {
+            imageSink: (payload) => this.storeSyncedImageFile(payload),
+          });
           this.connection.exec('RELEASE pulled_event');
         } catch (error) {
           this.connection.exec(
@@ -5057,6 +5090,10 @@ export class StoreDatabase {
         this.buildSettingsPayload(),
       );
       enqueued += this.backfillRows(
+        'image',
+        'SELECT id FROM images ORDER BY created_at, rowid',
+      );
+      enqueued += this.backfillRows(
         'category',
         'SELECT id FROM categories ORDER BY created_at, name',
       );
@@ -5154,7 +5191,9 @@ export class StoreDatabase {
    */
   replayValidatedEvents(events: ValidatedRestoreEvent[]): RestoreOutcome {
     return this.connection.transaction(() =>
-      restoreFromEvents(this.connection, events),
+      restoreFromEvents(this.connection, events, {
+        imageSink: (payload) => this.storeSyncedImageFile(payload),
+      }),
     )();
   }
 
@@ -6074,6 +6113,7 @@ export class StoreDatabase {
     | KioskPayload
     | GiftCardPayload
     | GiftCardMovementPayload
+    | ImagePayload
     | null {
     switch (entityType) {
       case 'settings':
@@ -6100,9 +6140,42 @@ export class StoreDatabase {
         return this.buildGiftCardPayload(entityId);
       case 'gift_card_movement':
         return this.buildGiftCardMovementPayload(entityId);
+      case 'image':
+        return this.buildImagePayload(entityId);
       default:
         return null;
     }
+  }
+
+  /**
+   * Image rows travel with their file bytes base64'd so cloud-restored
+   * registers can rebuild the image store — no separate blob channel needed.
+   */
+  private buildImagePayload(id: string): ImagePayload | null {
+    const row = this.connection
+      .prepare(
+        'SELECT id, relative_path, original_name, mime_type, byte_size, sha256 FROM images WHERE id = ?',
+      )
+      .get(id) as Row | undefined;
+    if (!row) return null;
+    let dataBase64: string | undefined;
+    const file = this.getImageFile(id);
+    if (file) {
+      try {
+        dataBase64 = readFileSync(file.path).toString('base64');
+      } catch {
+        dataBase64 = undefined;
+      }
+    }
+    return {
+      id: String(row.id),
+      relativePath: String(row.relative_path),
+      originalName: String(row.original_name),
+      mimeType: String(row.mime_type),
+      byteSize: Number(row.byte_size),
+      sha256: String(row.sha256),
+      ...(dataBase64 !== undefined ? { dataBase64 } : {}),
+    };
   }
 
   // --- GIFT CARDS / STORE CREDIT ---

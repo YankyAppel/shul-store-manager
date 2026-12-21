@@ -32,6 +32,7 @@ export const syncEntityTypeSchema = z.enum([
   'audit_event',
   'gift_card',
   'gift_card_movement',
+  'image',
 ]);
 export type SyncEntityType = z.infer<typeof syncEntityTypeSchema>;
 
@@ -420,6 +421,23 @@ export const auditEventPayloadSchema = z.object({
 export type AuditEventPayload = z.infer<typeof auditEventPayloadSchema>;
 
 /**
+ * Product/category photos travel inside the event itself: the file bytes are
+ * base64 so a receiving register can rebuild its local image store without a
+ * separate blob channel. `dataBase64` may be absent when the sender no longer
+ * has the file on disk — receivers keep the metadata row and simply 404.
+ */
+export const imagePayloadSchema = z.object({
+  id: uuidString,
+  relativePath: z.string().min(1).max(500),
+  originalName: z.string().max(300),
+  mimeType: z.string().min(1).max(100),
+  byteSize: z.number().int().min(0).max(20_000_000),
+  sha256: z.string().min(1).max(100),
+  dataBase64: z.string().max(30_000_000).optional(),
+});
+export type ImagePayload = z.infer<typeof imagePayloadSchema>;
+
+/**
  * Discriminated union of every payload shape, keyed by entity type. Restore
  * validates each incoming cloud event against this before applying it.
  */
@@ -488,6 +506,11 @@ export const cloudPayloadSchema = z.discriminatedUnion('entityType', [
     entityType: z.literal('gift_card_movement'),
     entityId: uuidString,
     payload: giftCardMovementPayloadSchema,
+  }),
+  z.object({
+    entityType: z.literal('image'),
+    entityId: uuidString,
+    payload: imagePayloadSchema,
   }),
 ]);
 export type CloudPayload = z.infer<typeof cloudPayloadSchema>;

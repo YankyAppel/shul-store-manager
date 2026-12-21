@@ -3,12 +3,14 @@ import dgram from 'node:dgram';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   app,
   BrowserWindow,
   ipcMain,
   net,
   powerMonitor,
+  protocol,
   safeStorage,
   shell,
 } from 'electron';
@@ -79,6 +81,13 @@ import {
 } from '@shul-store/payments';
 
 const { autoUpdater } = electronUpdater;
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'store-image',
+    privileges: { secure: true, standard: true, supportFetchAPI: true },
+  },
+]);
 const require = createRequire(import.meta.url);
 const { githubUpdateRepository } = require('../update-config.cjs') as {
   githubUpdateRepository: { owner: string; repo: string };
@@ -761,9 +770,11 @@ function localCatalog(): ReturnType<typeof kioskCatalogResponseSchema.parse> {
       snapEligible: product.snapEligible,
       wicEligible: product.wicEligible,
       imageId: product.imageId ?? null,
-      // The kiosk's own image store is metadata-only — cloud-restored devices
-      // do not receive photo files, so there is nothing to render yet.
-      imageUrl: null,
+      // Image files sync via 'image' events into the local image store; the
+      // store-image protocol serves them (404 when a photo hasn't arrived).
+      imageUrl: product.imageId
+        ? `store-image://local/${product.imageId}`
+        : null,
     })),
   };
 }
@@ -1992,7 +2003,18 @@ app.whenReady().then(async () => {
   localDatabase = new StoreDatabase(
     path.join(app.getPath('userData'), 'kiosk.sqlite'),
     new KioskSecretStore(),
+    { imageDirectory: path.join(app.getPath('userData'), 'images') },
   );
+  protocol.handle('store-image', (request) => {
+    const imageId = z
+      .string()
+      .uuid()
+      .safeParse(new URL(request.url).pathname.slice(1));
+    if (!imageId.success) return new Response('Not found', { status: 404 });
+    const file = localDatabase?.getImageFile(imageId.data) ?? null;
+    if (!file) return new Response('Not found', { status: 404 });
+    return net.fetch(pathToFileURL(file.path).toString());
+  });
   if (
     cloudAccessToken &&
     state.cloudStoreId &&
