@@ -194,6 +194,28 @@ export function App() {
     void refresh();
   }, [refresh]);
 
+  // Restocks (PO receive, refunds) happen on other screens; reload the product
+  // list whenever the user lands on a stock-sensitive tab so low-stock alerts
+  // and counts can't go stale.
+  useEffect(() => {
+    if (view === 'inventory' || view === 'products') void refresh();
+  }, [view, refresh]);
+
+  const [lowStockOnly, setLowStockOnly] = useState(false);
+
+  const isLowStock = useCallback(
+    (product: Product) =>
+      product.lowStockThreshold > 0
+        ? product.stockQuantity <= product.lowStockThreshold
+        : product.stockQuantity <= 0,
+    [],
+  );
+
+  const lowStockProducts = useMemo(
+    () => products.filter((product) => product.active && isLowStock(product)),
+    [products, isLowStock],
+  );
+
   const visibleProducts = useMemo(
     () =>
       products.filter(
@@ -204,6 +226,18 @@ export function App() {
             .includes(search.toLowerCase()),
       ),
     [products, search, showInactive],
+  );
+
+  // Auto-clears when the last low product is restocked so the grid can't go
+  // blank with a hidden toggle.
+  const lowStockFilterOn = lowStockOnly && lowStockProducts.length > 0;
+
+  const inventoryProducts = useMemo(
+    () =>
+      lowStockFilterOn
+        ? visibleProducts.filter((product) => isLowStock(product))
+        : visibleProducts,
+    [visibleProducts, lowStockFilterOn, isLowStock],
   );
 
   const visibleCategories = categories.filter(
@@ -323,6 +357,9 @@ export function App() {
               onClick={() => setView('inventory')}
             >
               ↕ <span>Inventory</span>
+              {lowStockProducts.length > 0 && (
+                <span className="nav-badge">{lowStockProducts.length}</span>
+              )}
             </button>
           )}
           {can('inventory.adjust') && (
@@ -704,15 +741,46 @@ export function App() {
         )}
 
         {view === 'inventory' && (
-          <div style={{ marginBottom: 10 }}>
+          <div
+            style={{
+              display: 'flex',
+              gap: 10,
+              alignItems: 'center',
+              marginBottom: 10,
+              flexWrap: 'wrap',
+            }}
+          >
             <button onClick={() => setStockCountOpen(true)}>
               Physical stock count…
             </button>
+            {lowStockProducts.length > 0 && (
+              <button
+                className={lowStockFilterOn ? 'active' : ''}
+                onClick={() => setLowStockOnly((value) => !value)}
+              >
+                {lowStockFilterOn ? 'Showing' : 'Show'} low stock (
+                {lowStockProducts.length})
+              </button>
+            )}
+          </div>
+        )}
+        {view === 'inventory' && lowStockProducts.length > 0 && (
+          <div className="alert">
+            {lowStockProducts.length} product
+            {lowStockProducts.length === 1 ? ' is' : 's are'} at or below their
+            low-stock threshold:{' '}
+            {lowStockProducts
+              .slice(0, 5)
+              .map((product) => product.name)
+              .join(', ')}
+            {lowStockProducts.length > 5 &&
+              ` and ${lowStockProducts.length - 5} more`}
+            .
           </div>
         )}
         {view === 'inventory' && (
           <div className="inventory-grid">
-            {visibleProducts.map((product) => (
+            {inventoryProducts.map((product) => (
               <article className="inventory-card" key={product.id}>
                 <div>
                   <small>{product.categoryName}</small>

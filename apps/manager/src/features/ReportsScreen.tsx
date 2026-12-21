@@ -5,6 +5,7 @@ import type {
   DailyReport,
   ExpiringBatch,
   MarginReport,
+  Product,
   ProductMarginLine,
 } from '@shul-store/shared';
 import { parseUsdToCents } from '@shul-store/shared';
@@ -71,6 +72,59 @@ const COST_SOURCE_LABEL: Record<ProductMarginLine['costSource'], string> = {
 
 function formatPercent(ratio: number | null): string {
   return ratio === null ? '—' : `${(ratio * 100).toFixed(1)}%`;
+}
+
+function LowStockCard() {
+  const [products, setProducts] = useState<Product[] | undefined>();
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    window.storeApi.products
+      .list(false)
+      .then((list) => {
+        if (!cancelled) setProducts(list);
+      })
+      .catch((reason: unknown) => {
+        if (!cancelled) setError(messageFrom(reason));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const low = useMemo(
+    () =>
+      (products ?? []).filter((product) =>
+        product.lowStockThreshold > 0
+          ? product.stockQuantity <= product.lowStockThreshold
+          : product.stockQuantity <= 0,
+      ),
+    [products],
+  );
+
+  if (error) return null;
+  if (!products) return null;
+  if (low.length === 0)
+    return (
+      <section className="report-card">
+        <h2>Low stock</h2>
+        <p>Nothing below its threshold.</p>
+      </section>
+    );
+  return (
+    <section className="report-card">
+      <h2>Low stock ({low.length})</h2>
+      {low.map((product) => (
+        <p key={product.id} className="short-text">
+          {product.name}:{' '}
+          {formatStock(product.stockQuantity, product.soldBy, product.unit)}
+          {product.lowStockThreshold > 0 &&
+            ` (alert at ${formatStock(product.lowStockThreshold, product.soldBy, product.unit)})`}
+        </p>
+      ))}
+    </section>
+  );
 }
 
 function MarginSection() {
@@ -474,6 +528,7 @@ export function ReportsScreen() {
         </section>
         <CashDrawerCard businessDate={businessDate} onChanged={refresh} />
         <ExpiringStockCard />
+        <LowStockCard />
         <section className="report-card">
           <h2>Card transactions</h2>
           {displayReport.cardTransactions.length === 0 ? (
