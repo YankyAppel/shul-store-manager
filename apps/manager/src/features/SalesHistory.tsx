@@ -322,6 +322,9 @@ export function SalesHistory({
     }
   }
 
+  const returnableItems =
+    refundable?.items.filter((item) => item.remainingQuantity > 0) ?? [];
+
   return (
     <div className="sales-history">
       <div className="receipt-scan">
@@ -565,15 +568,34 @@ export function SalesHistory({
 
       {selected && (
         <div className="sale-details">
-          <button type="button" onClick={() => setSelected(undefined)}>
-            ×
-          </button>
-          <h3>Sale #{selected.receiptNumber}</h3>
-          <p className="sale-detail-date">
-            {new Date(
-              selected.completedAt ?? selected.createdAt,
-            ).toLocaleString()}
-          </p>
+          <div className="sale-detail-head">
+            <div>
+              <h3>Sale #{selected.receiptNumber}</h3>
+              <p className="sale-detail-date">
+                {new Date(
+                  selected.completedAt ?? selected.createdAt,
+                ).toLocaleString()}
+                {' · '}
+                {selected.channel === 'kiosk'
+                  ? `Kiosk: ${
+                      (selected.kioskId && kioskNames[selected.kioskId]) ??
+                      selected.kioskId ??
+                      'Unknown kiosk'
+                    }`
+                  : 'Manager'}
+              </p>
+            </div>
+            <div className="sale-detail-head-right">
+              <span className="badge badge-active">{selected.status}</span>
+              <button
+                type="button"
+                className="sale-detail-close"
+                onClick={() => setSelected(undefined)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
 
           {selected.payment.method === 'account' && (
             <div className="sale-customer-card">
@@ -662,114 +684,166 @@ export function SalesHistory({
 
           {refundable && refundable.sale.id === selected.id && (
             <section className="refund-panel">
-              <h4>Returns and refunds</h4>
-              <p>
-                Refund method:{' '}
-                <strong>
-                  {refundFallback ? 'external terminal' : refundable.method}
-                </strong>
-                {refundable.chargeReference && (
-                  <> · Original charge: {refundable.chargeReference}</>
+              <div className="refund-panel-head">
+                <h4>Returns and refunds</h4>
+                {returnableItems.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRefundQuantities(
+                        Object.fromEntries(
+                          returnableItems.map((item) => [
+                            item.id,
+                            item.remainingQuantity,
+                          ]),
+                        ),
+                      )
+                    }
+                  >
+                    Refund entire sale
+                  </button>
                 )}
+              </div>
+              <p className="refund-method">
+                {refundFallback
+                  ? 'The processor refund did not complete — process it on the physical terminal, then record its reference below.'
+                  : refundable.method === 'external_terminal'
+                    ? 'Process the refund on the physical terminal, then record its reference below.'
+                    : refundable.method === 'integrated_card'
+                      ? 'The refund is sent to the payment terminal automatically.'
+                      : refundable.method === 'account'
+                        ? 'The amount is credited back to the customer’s account.'
+                        : 'Refund with cash from the drawer.'}
               </p>
               {refundError && <div className="alert">{refundError}</div>}
-              {refundable.items.map((item) => (
-                <div className="refund-line" key={item.id}>
-                  <div className="refund-line-description">
-                    <strong>{item.productName}</strong>
-                    <small>
-                      Sold{' '}
-                      {formatQuantity(item.quantity, item.soldBy, item.unit)} ·
-                      Refunded{' '}
-                      {formatQuantity(
-                        item.refundedQuantity,
-                        item.soldBy,
-                        item.unit,
-                      )}{' '}
-                      · Remaining{' '}
-                      {formatQuantity(
-                        item.remainingQuantity,
-                        item.soldBy,
-                        item.unit,
-                      )}
-                    </small>
-                  </div>
-                  <label>
-                    Return quantity
-                    <input
-                      type="number"
-                      min={0}
-                      step={item.soldBy === 'weight' ? '0.001' : '1'}
-                      max={item.remainingQuantity}
-                      value={refundQuantities[item.id] ?? 0}
-                      onChange={(event) =>
-                        setRefundQuantities({
-                          ...refundQuantities,
-                          [item.id]: Math.min(
-                            item.remainingQuantity,
-                            Math.max(0, Number(event.target.value) || 0),
-                          ),
-                        })
-                      }
-                    />
-                  </label>
-                  <label className="refund-checkbox">
-                    <input
-                      type="checkbox"
-                      checked={refundRestocked[item.id] ?? true}
-                      onChange={(event) =>
-                        setRefundRestocked({
-                          ...refundRestocked,
-                          [item.id]: event.target.checked,
-                        })
-                      }
-                    />
-                    Back to stock
-                  </label>
-                </div>
-              ))}
-              <label>
-                Reason
-                <textarea
-                  rows={2}
-                  value={refundReason}
-                  onChange={(event) => setRefundReason(event.target.value)}
-                  maxLength={1000}
-                />
-              </label>
-              {(refundable.method === 'external_terminal' ||
-                refundFallback) && (
-                <label>
-                  Physical terminal reference
-                  <input
-                    value={refundTerminalReference}
-                    onChange={(event) =>
-                      setRefundTerminalReference(event.target.value)
-                    }
-                    maxLength={100}
-                  />
-                </label>
-              )}
-              {refundFallback && (
-                <p className="warning">
-                  The processor refund did not complete. Confirm the physical
-                  terminal refund before recording it here.
+              {returnableItems.length === 0 ? (
+                <p className="muted">
+                  Everything on this sale has already been refunded.
                 </p>
+              ) : (
+                <>
+                  {returnableItems.map((item) => (
+                    <div className="refund-line" key={item.id}>
+                      <div className="refund-line-description">
+                        <strong>{item.productName}</strong>
+                        <small>
+                          Sold{' '}
+                          {formatQuantity(
+                            item.quantity,
+                            item.soldBy,
+                            item.unit,
+                          )}{' '}
+                          · Refunded{' '}
+                          {formatQuantity(
+                            item.refundedQuantity,
+                            item.soldBy,
+                            item.unit,
+                          )}{' '}
+                          · Remaining{' '}
+                          {formatQuantity(
+                            item.remainingQuantity,
+                            item.soldBy,
+                            item.unit,
+                          )}
+                        </small>
+                      </div>
+                      <label>
+                        Return qty
+                        {item.soldBy === 'weight'
+                          ? ` (${item.unit ?? 'lb'})`
+                          : ''}
+                        <div className="refund-qty">
+                          <input
+                            type="number"
+                            min={0}
+                            step={item.soldBy === 'weight' ? '0.001' : '1'}
+                            max={item.remainingQuantity}
+                            value={refundQuantities[item.id] ?? 0}
+                            onChange={(event) =>
+                              setRefundQuantities({
+                                ...refundQuantities,
+                                [item.id]: Math.min(
+                                  item.remainingQuantity,
+                                  Math.max(0, Number(event.target.value) || 0),
+                                ),
+                              })
+                            }
+                          />
+                          <button
+                            type="button"
+                            className="refund-qty-all"
+                            onClick={() =>
+                              setRefundQuantities({
+                                ...refundQuantities,
+                                [item.id]: item.remainingQuantity,
+                              })
+                            }
+                          >
+                            All
+                          </button>
+                        </div>
+                      </label>
+                      <label className="refund-checkbox">
+                        <input
+                          type="checkbox"
+                          checked={refundRestocked[item.id] ?? true}
+                          onChange={(event) =>
+                            setRefundRestocked({
+                              ...refundRestocked,
+                              [item.id]: event.target.checked,
+                            })
+                          }
+                        />
+                        Back to stock
+                      </label>
+                    </div>
+                  ))}
+                  {refundable.items.length !== returnableItems.length && (
+                    <p className="muted">
+                      {refundable.items.length - returnableItems.length} item(s)
+                      already fully refunded.
+                    </p>
+                  )}
+                  <label>
+                    Reason
+                    <textarea
+                      rows={2}
+                      value={refundReason}
+                      onChange={(event) => setRefundReason(event.target.value)}
+                      maxLength={1000}
+                      placeholder="Why is this being returned?"
+                    />
+                  </label>
+                  {(refundable.method === 'external_terminal' ||
+                    refundFallback) && (
+                    <label>
+                      Physical terminal reference
+                      <input
+                        value={refundTerminalReference}
+                        onChange={(event) =>
+                          setRefundTerminalReference(event.target.value)
+                        }
+                        maxLength={100}
+                        placeholder="From the terminal's refund receipt"
+                      />
+                    </label>
+                  )}
+                  <div className="refund-total">
+                    Refund total:{' '}
+                    <strong>
+                      {formatMoney(refundCalculation()?.amountCents ?? 0)}
+                    </strong>
+                  </div>
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={refundBusy}
+                    onClick={() => void recordRefund()}
+                  >
+                    {refundBusy ? 'Recording…' : 'Record refund'}
+                  </button>
+                </>
               )}
-              <div className="refund-total">
-                Refund total:{' '}
-                <strong>
-                  {formatMoney(refundCalculation()?.amountCents ?? 0)}
-                </strong>
-              </div>
-              <button
-                type="button"
-                className="primary"
-                disabled={refundBusy}
-                onClick={() => void recordRefund()}
-              >
-                {refundBusy ? 'Recording…' : 'Record refund'}
-              </button>
               {refundable.refunds.length > 0 && (
                 <div className="refund-history">
                   <h5>Previous refunds</h5>

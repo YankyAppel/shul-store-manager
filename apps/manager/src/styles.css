@@ -948,6 +948,32 @@ code {
 .refund-panel h5 {
   margin: 0 0 8px;
 }
+.refund-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+.refund-panel-head h4 {
+  margin: 0;
+}
+.refund-method {
+  margin: 0 0 12px;
+  color: #4a554e;
+}
+.refund-qty {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.refund-qty input {
+  flex: 1;
+  min-width: 0;
+}
+.refund-qty-all {
+  white-space: nowrap;
+}
 .refund-line {
   display: grid;
   grid-template-columns: 1fr 130px 130px;
