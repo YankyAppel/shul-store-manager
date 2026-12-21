@@ -171,6 +171,16 @@ function applyImage(
   payload: ImagePayload,
   imageSink?: ImageSink,
 ): void {
+  // An image event that carries no bytes can't fix a missing file — it only
+  // proves metadata exists on the sender. Keep a local row's path/size/sha so
+  // a device that holds the real file isn't repointed at the sender's stub.
+  const carriesBytes = Boolean(imageSink && payload.dataBase64);
+  if (!carriesBytes) {
+    const existing = connection
+      .prepare(`SELECT id FROM images WHERE id = ?`)
+      .get(payload.id) as { id: string } | undefined;
+    if (existing) return;
+  }
   let relativePath = payload.relativePath;
   if (imageSink && payload.dataBase64) {
     const written = imageSink(payload);
