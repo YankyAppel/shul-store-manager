@@ -600,6 +600,14 @@ export function CheckoutScreen({
         completionKey.current = crypto.randomUUID();
       } else if (result.status === 'unknown') {
         setChargeStatus('pending');
+      } else {
+        // 'needs-attention' (e.g. a tip changed the authorized amount) and any
+        // other state that can never produce a sale on this screen.
+        setChargeStatus('error');
+        setChargeError(
+          result.attentionReason ??
+            'The charge needs manager attention - resolve it from Sales history.',
+        );
       }
     } catch (e: unknown) {
       setChargeStatus('error');
@@ -637,6 +645,13 @@ export function CheckoutScreen({
           result.errorMessage || 'An error occurred during payment',
         );
         completionKey.current = crypto.randomUUID();
+      } else if (result.status !== 'unknown') {
+        // 'needs-attention' and friends never produce a sale on this screen.
+        setChargeStatus('error');
+        setChargeError(
+          result.attentionReason ??
+            'The charge needs manager attention - resolve it from Sales history.',
+        );
       }
     } catch (e: unknown) {
       setChargeStatus('error');
