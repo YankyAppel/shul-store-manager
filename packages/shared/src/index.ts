@@ -345,6 +345,8 @@ export interface StoreApi {
   };
   app: {
     getVersion(): Promise<string>;
+    /** Opens an https or mailto link in the system browser/mail client. */
+    openExternal(url: string): Promise<void>;
   };
   updates: {
     check(): Promise<UpdateCheckResult>;

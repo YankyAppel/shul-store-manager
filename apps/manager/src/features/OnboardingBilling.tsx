@@ -116,17 +116,31 @@ export function OnboardingBilling() {
               session?.plan.id === plan.id ? ' suma-option--selected' : ''
             }`}
             disabled={completed || loadingPlan !== null}
-            onClick={() => void choosePlan(plan)}
+            onClick={() => {
+              if (plan.contactSales) {
+                void window.storeApi.app.openExternal(
+                  'mailto:sales@sumasystems.com?subject=SUMA%20Enterprise%20plan',
+                );
+                return;
+              }
+              void choosePlan(plan);
+            }}
           >
             <strong>
-              {plan.name} — ${(plan.priceCents / 100).toFixed(2)}/
-              {plan.interval === 'year' ? 'yr' : 'mo'}
+              {plan.name} —{' '}
+              {plan.contactSales
+                ? 'Custom pricing'
+                : `$${(plan.priceCents / 100).toFixed(2)}/${
+                    plan.interval === 'year' ? 'yr' : 'mo'
+                  }`}
             </strong>
             {plan.description && <span>{plan.description}</span>}
             <small>
-              {loadingPlan === plan.id
-                ? 'Starting secure checkout…'
-                : 'Billed by Stripe — card stored on file.'}
+              {plan.contactSales
+                ? 'Contact sales for a quote.'
+                : loadingPlan === plan.id
+                  ? 'Starting secure checkout…'
+                  : 'Billed by Stripe — card stored on file.'}
             </small>
           </button>
         ))}

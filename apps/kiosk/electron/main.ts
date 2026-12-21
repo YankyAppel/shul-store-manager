@@ -886,7 +886,11 @@ async function finishCloudSignIn(
   );
   if (!restored.ok && !restored.message.includes('No cloud events'))
     throw new Error(restored.message);
-  const prefix = await cloudTransport.claimDevicePrefix(storeId, deviceId);
+  const prefix = await cloudTransport.claimDevicePrefix(
+    storeId,
+    deviceId,
+    'kiosk',
+  );
   localDatabase.setDeviceReceiptPrefix(prefix);
   localDatabase.applySyncCredentials({
     enabled: true,

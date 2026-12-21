@@ -37,7 +37,7 @@ function restBase(input: string): string {
 
 function describe(status: number, action: string): string {
   if (status === 403 && action === 'Registering this device')
-    return `${action} failed: this store's plan only covers one device — an active subscription is needed to add more.`;
+    return `${action} failed: your store's plan doesn't allow adding this device — upgrade for more registers or self-checkout.`;
   if (status === 401 || status === 403)
     return `${action} failed: authentication was rejected.`;
   if (status === 404)
@@ -162,7 +162,11 @@ export class AccountSupabaseTransport implements SyncTransport {
     return rows.map(toCloudEvent);
   }
 
-  async claimDevicePrefix(storeId: string, deviceId: string): Promise<number> {
+  async claimDevicePrefix(
+    storeId: string,
+    deviceId: string,
+    deviceType: 'manager' | 'kiosk' = 'manager',
+  ): Promise<number> {
     const existing = await this.fetchRows<Array<{ prefix: number }>>(
       `${this.baseUrl}/store_devices?store_id=eq.${encodeURIComponent(storeId)}` +
         `&device_id=eq.${encodeURIComponent(deviceId)}&select=prefix&limit=1`,
@@ -195,6 +199,7 @@ export class AccountSupabaseTransport implements SyncTransport {
               store_id: storeId,
               device_id: deviceId,
               prefix,
+              device_type: deviceType,
             }),
           },
           'Registering this device',

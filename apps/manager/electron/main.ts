@@ -205,6 +205,7 @@ const UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 export const channelRequirements: Record<string, IpcRequirement> = {
   'app:getVersion': 'public',
+  'app:openExternal': 'public',
   'updates:check': 'public',
   'updates:getState': 'public',
   'updates:install': 'public',
@@ -1014,6 +1015,14 @@ function registerIpc(): void {
     return database.setIdleLockMinutes(value);
   });
   ipcMain.handle('app:getVersion', () => app.getVersion());
+  ipcMain.handle('app:openExternal', (_event, url: unknown) => {
+    if (
+      typeof url !== 'string' ||
+      (!url.startsWith('https://') && !url.startsWith('mailto:'))
+    )
+      throw new Error('Only https and mailto links can be opened.');
+    return shell.openExternal(url);
+  });
   ipcMain.handle('updates:check', () => checkForUpdates(true));
   ipcMain.handle('updates:getState', () => ({
     ...updateState,
