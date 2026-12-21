@@ -930,14 +930,14 @@ function applyGiftCardMovement(
       payload.createdAt,
     );
   // Balance is derived = SUM(movements); converge after each applied movement.
+  // updated_at must not move here either — see insertGiftCardMovement.
   connection
     .prepare(
       `UPDATE gift_cards SET
-         balance_cents = (SELECT COALESCE(SUM(amount_cents), 0) FROM gift_card_movements WHERE gift_card_id = ?),
-         updated_at = ?
+         balance_cents = (SELECT COALESCE(SUM(amount_cents), 0) FROM gift_card_movements WHERE gift_card_id = ?)
        WHERE id = ?`,
     )
-    .run(payload.giftCardId, payload.createdAt, payload.giftCardId);
+    .run(payload.giftCardId, payload.giftCardId);
 }
 
 export function applyOne(
