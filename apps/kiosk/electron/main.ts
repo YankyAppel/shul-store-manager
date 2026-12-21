@@ -47,6 +47,7 @@ import {
   type KioskCartLine,
   type KioskCloudGoogleSignInInput,
   type KioskCloudSignInInput,
+  type KioskCatalog,
   type KioskChargeResult,
   type KioskConnection,
   type KioskDiscoveredManager,
@@ -414,14 +415,15 @@ function publicState(): KioskPublicState {
 // Photo URLs embed the pairing token, so they are resolved only for the
 // renderer — never written into the persisted state file.
 function withImageUrls(catalog: KioskCatalog): KioskCatalog {
-  if (!token || cloudEngine) return catalog;
+  const pairingToken = token;
+  if (!pairingToken || cloudEngine) return catalog;
   return {
     ...catalog,
     products: catalog.products.map((product) => ({
       ...product,
       imageUrl: product.imageId
         ? endpoint(
-            `/api/images/${product.imageId}?token=${encodeURIComponent(token)}`,
+            `/api/images/${product.imageId}?token=${encodeURIComponent(pairingToken)}`,
           )
         : null,
     })),
