@@ -54,6 +54,7 @@ const api: StoreApi = {
         ipcRenderer.removeListener('customerDisplay:update', handler);
     },
     listDisplays: () => ipcRenderer.invoke('customerDisplay:listDisplays'),
+    context: () => ipcRenderer.invoke('customerDisplay:context'),
   },
   updates: {
     check: () => ipcRenderer.invoke('updates:check'),

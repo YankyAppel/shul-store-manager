@@ -361,6 +361,9 @@ export interface StoreApi {
       listener: (view: import('./checkout.js').CustomerDisplayView) => void,
     ): () => void;
     listDisplays(): Promise<import('./checkout.js').CustomerDisplayMonitor[]>;
+    /** Whether the display is enabled and the store name it shows — readable
+     *  by staff cashiers, unlike the full settings endpoints. */
+    context(): Promise<{ enabled: boolean; storeName: string }>;
   };
   updates: {
     check(): Promise<UpdateCheckResult>;

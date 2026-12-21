@@ -293,6 +293,7 @@ export const channelRequirements: Record<string, IpcRequirement> = {
   'checkout:lookupBarcode': 'public',
   'checkout:complete': 'checkout',
   'customerDisplay:update': 'checkout',
+  'customerDisplay:context': 'checkout',
   'customerDisplay:listDisplays': 'owner',
   'drawer:open': 'checkout',
   'quickKeys:list': 'public',
@@ -804,6 +805,7 @@ const imageTypes: Record<string, string> = {
 
 let customerDisplayWindow: BrowserWindow | null = null;
 let lastCustomerDisplayView: CustomerDisplayView | null = null;
+let mainWindow: BrowserWindow | null = null;
 
 function customerDisplayTarget(): Electron.Display {
   const settings = database.getDeviceSettings();
@@ -825,7 +827,16 @@ function ensureCustomerDisplayWindow(): void {
     customerDisplayWindow = null;
     return;
   }
-  if (customerDisplayWindow && !customerDisplayWindow.isDestroyed()) return;
+  if (customerDisplayWindow && !customerDisplayWindow.isDestroyed()) {
+    // Recreate when the configured monitor changed — bounds/fullscreen are
+    // set at construction, so a move is a close plus reopen.
+    const current = screen.getDisplayMatching(
+      customerDisplayWindow.getBounds(),
+    );
+    if (current.id === customerDisplayTarget().id) return;
+    customerDisplayWindow.close();
+    customerDisplayWindow = null;
+  }
   const target = customerDisplayTarget();
   const primary = screen.getPrimaryDisplay();
   const fullscreen = target.id !== primary.id;
@@ -889,6 +900,7 @@ async function createWindow(): Promise<void> {
       webSecurity: true,
     },
   });
+  mainWindow = window;
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event, url) => {
     const developmentUrl = process.env.VITE_DEV_SERVER_URL;
@@ -896,6 +908,13 @@ async function createWindow(): Promise<void> {
       event.preventDefault();
   });
   window.on('focus', () => void cloudAccount?.refresh());
+  window.on('closed', () => {
+    mainWindow = null;
+    // The display belongs to the register — without the Manager window it
+    // would keep the process alive and swallow a second launch's focus.
+    customerDisplayWindow?.close();
+    customerDisplayWindow = null;
+  });
 
   database.runStartupReconciliation().catch(console.error);
 
@@ -1680,6 +1699,10 @@ function registerIpc(): void {
   ipcMain.handle('settings:update', (_event, input) => {
     return database.updateSettings(storeSettingsSchema.parse(input));
   });
+  ipcMain.handle('customerDisplay:context', () => ({
+    enabled: database.getDeviceSettings().customerDisplayEnabled === true,
+    storeName: database.getSettings().storeName,
+  }));
   ipcMain.handle('customerDisplay:update', (_event, input) => {
     lastCustomerDisplayView = customerDisplayViewSchema.parse(input);
     if (
@@ -2665,11 +2688,12 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 }
 app.on('second-instance', () => {
-  const existing = BrowserWindow.getAllWindows()[0];
-  if (existing) {
-    if (existing.isMinimized()) existing.restore();
-    existing.focus();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+    return;
   }
+  void createWindow();
 });
 
 app.whenReady().then(async () => {

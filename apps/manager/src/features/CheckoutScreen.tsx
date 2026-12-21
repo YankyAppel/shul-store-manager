@@ -402,11 +402,44 @@ export function CheckoutScreen({
   const remainderCents =
     (totals?.totalCents ?? 0) - benefitCoversCents - benefitWaivedTaxCents;
 
-  // Feed the customer-facing display a live view of the cart.
-  const customerDisplayEnabled =
-    deviceSettings?.customerDisplayEnabled === true;
+  // Feed the customer-facing display a live view of the cart. The context
+  // endpoint is checkout-scoped so staff cashiers can publish too (the full
+  // settings endpoints are owner-only).
+  const [displayContext, setDisplayContext] = useState<{
+    enabled: boolean;
+    storeName: string;
+  } | null>(null);
+  const displayContextRef = useRef<{
+    enabled: boolean;
+    storeName: string;
+  } | null>(null);
   useEffect(() => {
-    if (!customerDisplayEnabled || !settings) return;
+    void window.storeApi.customerDisplay.context().then((ctx) => {
+      displayContextRef.current = ctx;
+      setDisplayContext(ctx);
+    });
+  }, []);
+  const customerDisplayEnabled = displayContext?.enabled === true;
+  useEffect(() => {
+    // Leaving checkout mid-cart resets the display to idle.
+    return () => {
+      const ctx = displayContextRef.current;
+      if (!ctx?.enabled) return;
+      void window.storeApi.customerDisplay.update({
+        status: 'idle',
+        storeName: ctx.storeName,
+        lines: [],
+        itemCount: 0,
+        subtotalCents: 0,
+        taxCents: 0,
+        totalCents: 0,
+        tenderedCents: null,
+        changeDueCents: null,
+      });
+    };
+  }, []);
+  useEffect(() => {
+    if (!customerDisplayEnabled || !displayContext) return;
     const totalCents = totals?.totalCents ?? 0;
     const view: import('@shul-store/shared').CustomerDisplayView = {
       status: sale
@@ -416,7 +449,7 @@ export function CheckoutScreen({
           : payment
             ? 'paying'
             : 'open',
-      storeName: settings.storeName,
+      storeName: displayContext.storeName,
       lines: cart.map((line) => ({
         name: line.product.name,
         quantityLabel:
@@ -457,7 +490,7 @@ export function CheckoutScreen({
     payment,
     sale,
     cashReceivedCents,
-    settings,
+    displayContext,
     customerDisplayEnabled,
   ]);
 
