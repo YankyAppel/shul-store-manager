@@ -341,6 +341,8 @@ export const channelRequirements: Record<string, IpcRequirement> = {
   'customers:getLedger': 'customers.manage',
   'customers:getStatement': 'customers.manage',
   'customers:printStatement': 'customers.manage',
+  'customers:loyaltyMovements': 'customers.manage',
+  'customers:adjustLoyalty': 'customers.manage',
   'giftCards:list': 'customers.manage',
   'giftCards:movements': 'customers.manage',
   'giftCards:create': 'customers.manage',
@@ -1941,6 +1943,28 @@ function registerIpc(): void {
         confirmed: z.literal(true),
       }),
       z.object({
+        method: z.literal('gift_card'),
+        code: z.string().trim().min(1).max(50),
+      }),
+      z.object({
+        method: z.literal('loyalty'),
+        customerId: z.string().uuid(),
+        pointsRedeemed: z.number().int().safe().positive().max(10_000_000),
+        remainder: z
+          .discriminatedUnion('method', [
+            z.object({
+              method: z.literal('cash'),
+              cashReceivedCents: z.number().int().safe().nonnegative(),
+            }),
+            z.object({
+              method: z.literal('external_terminal'),
+              approved: z.literal(true),
+              terminalReference: z.string().trim().max(100).nullable(),
+            }),
+          ])
+          .optional(),
+      }),
+      z.object({
         method: z.literal('snap_ebt'),
         approved: z.literal(true),
         terminalReference: z.string().trim().max(100).nullable(),
@@ -2000,10 +2024,16 @@ function registerIpc(): void {
   ipcMain.handle('sales:get', (_event, id) =>
     database.getSale(idSchema.parse(id)),
   );
-  ipcMain.handle('sales:receipt', (_event, id) => ({
-    sale: database.getSale(idSchema.parse(id)),
-    settings: database.getSettings(),
-  }));
+  ipcMain.handle('sales:receipt', (_event, id) => {
+    const saleId = idSchema.parse(id);
+    const loyalty = database.loyaltySummaryForSale(saleId);
+    return {
+      sale: database.getSale(saleId),
+      settings: database.getSettings(),
+      ...(loyalty.earned > 0 ? { loyaltyEarned: loyalty.earned } : {}),
+      ...(loyalty.redeemed > 0 ? { loyaltyRedeemed: loyalty.redeemed } : {}),
+    };
+  });
   ipcMain.handle('sales:print', (_event, id) =>
     printReceipt(idSchema.parse(id)),
   );
@@ -2083,6 +2113,15 @@ function registerIpc(): void {
   );
   ipcMain.handle('customers:printStatement', (_event, statementData) =>
     printStatement(customerStatementDataSchema.parse(statementData)),
+  );
+  ipcMain.handle('customers:loyaltyMovements', (_event, customerId) =>
+    database.listLoyaltyMovements(idSchema.parse(customerId)),
+  );
+  ipcMain.handle('customers:adjustLoyalty', (_event, customerId, input) =>
+    database.recordLoyaltyAdjustment(
+      idSchema.parse(customerId),
+      input as Parameters<typeof database.recordLoyaltyAdjustment>[1],
+    ),
   );
 
   // Gift Cards
@@ -2522,9 +2561,12 @@ async function printHtmlDocument(
 }
 
 async function printReceipt(saleId: string): Promise<PrintResult> {
+  const loyalty = database.loyaltySummaryForSale(saleId);
   const data: ReceiptData = {
     sale: database.getSale(saleId),
     settings: database.getSettings(),
+    ...(loyalty.earned > 0 ? { loyaltyEarned: loyalty.earned } : {}),
+    ...(loyalty.redeemed > 0 ? { loyaltyRedeemed: loyalty.redeemed } : {}),
   };
   const result = await printHtmlDocument(
     receiptHtml(data),

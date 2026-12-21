@@ -57,9 +57,47 @@ export interface Customer {
   effectiveCreditLimitCents: number;
   currentBalanceCents: number;
   availableCreditCents: number;
+  /** Derived cache = SUM(loyalty_movements.amount). */
+  loyaltyPoints: number;
   createdAt: string;
   updatedAt: string;
 }
+
+export const loyaltyMovementKindSchema = z.enum([
+  'earn',
+  'redeem',
+  'adjustment',
+  'revoke',
+]);
+export type LoyaltyMovementKind = z.infer<typeof loyaltyMovementKindSchema>;
+
+export interface LoyaltyMovement {
+  id: string;
+  operationId: string;
+  customerId: string;
+  kind: LoyaltyMovementKind;
+  /** Signed point delta: earn/adjustment>0, redeem/revoke<0. */
+  amount: number;
+  saleId: string | null;
+  notes: string | null;
+  createdAt: string;
+}
+
+export const loyaltyAdjustmentInputSchema = z.object({
+  operationId: z.string().uuid(),
+  /** Positive to grant points, negative to take them away. */
+  amount: z
+    .number()
+    .int()
+    .safe()
+    .min(-1_000_000)
+    .max(1_000_000)
+    .refine((v) => v !== 0),
+  notes: z.string().trim().max(500).nullable().default(null),
+});
+export type LoyaltyAdjustmentInput = z.input<
+  typeof loyaltyAdjustmentInputSchema
+>;
 
 export const ledgerEntryTypeSchema = z.enum([
   'sale_charge',
@@ -246,6 +284,7 @@ export const customerStatementDataSchema = z.object({
     effectiveCreditLimitCents: z.number().int(),
     currentBalanceCents: z.number().int(),
     availableCreditCents: z.number().int(),
+    loyaltyPoints: z.number().int(),
     createdAt: z.string(),
     updatedAt: z.string(),
   }),

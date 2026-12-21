@@ -32,6 +32,7 @@ export const syncEntityTypeSchema = z.enum([
   'audit_event',
   'gift_card',
   'gift_card_movement',
+  'loyalty_movement',
   'image',
 ]);
 export type SyncEntityType = z.infer<typeof syncEntityTypeSchema>;
@@ -75,6 +76,11 @@ export const settingsPayloadSchema = storeSettingsSchema.extend({
   // device's acceptance switches.
   snapAccepted: z.boolean().optional(),
   wicAccepted: z.boolean().optional(),
+  // Optional so events from before loyalty existed don't reset a device's
+  // loyalty configuration to schema defaults.
+  loyaltyEnabled: z.boolean().optional(),
+  loyaltyPointsPerDollar: z.number().int().min(0).max(1000).optional(),
+  loyaltyPointValueCents: z.number().int().min(1).max(10_000).optional(),
 });
 export type SettingsPayload = z.infer<typeof settingsPayloadSchema>;
 
@@ -202,6 +208,7 @@ export const salePaymentPayloadSchema = z
       'snap_ebt',
       'wic',
       'gift_card',
+      'loyalty',
     ]),
     amountCents: nonNegativeCents,
     cashReceivedCents: nonNegativeCents.nullable(),
@@ -210,6 +217,8 @@ export const salePaymentPayloadSchema = z
     externalApproved: z.boolean().nullable(),
     giftCardId: uuidString.nullable().optional(),
     giftCardCode: z.string().nullable().optional(),
+    loyaltyPointsRedeemed: z.number().int().min(0).nullable().optional(),
+    loyaltyCustomerId: uuidString.nullable().optional(),
   })
   .nullable();
 export type SalePaymentPayload = z.infer<typeof salePaymentPayloadSchema>;
@@ -410,6 +419,23 @@ export type GiftCardMovementPayload = z.infer<
   typeof giftCardMovementPayloadSchema
 >;
 
+export const loyaltyMovementPayloadSchema = z.object({
+  id: uuidString,
+  operationId: uuidString,
+  customerId: uuidString,
+  kind: z.enum(['earn', 'redeem', 'adjustment', 'revoke']),
+  amount: z
+    .number()
+    .int()
+    .refine((v) => v !== 0),
+  saleId: uuidString.nullable(),
+  notes: z.string().nullable(),
+  createdAt: isoString,
+});
+export type LoyaltyMovementPayload = z.infer<
+  typeof loyaltyMovementPayloadSchema
+>;
+
 export const auditEventPayloadSchema = z.object({
   id: uuidString,
   eventType: z.string().min(1).max(100),
@@ -506,6 +532,11 @@ export const cloudPayloadSchema = z.discriminatedUnion('entityType', [
     entityType: z.literal('gift_card_movement'),
     entityId: uuidString,
     payload: giftCardMovementPayloadSchema,
+  }),
+  z.object({
+    entityType: z.literal('loyalty_movement'),
+    entityId: uuidString,
+    payload: loyaltyMovementPayloadSchema,
   }),
   z.object({
     entityType: z.literal('image'),

@@ -70,8 +70,10 @@ export function CheckoutScreen({
     | 'snap_ebt'
     | 'wic'
     | 'gift_card'
+    | 'loyalty'
     | null
   >(null);
+  const [loyaltyPoints, setLoyaltyPoints] = useState('');
   const [giftCardCode, setGiftCardCode] = useState('');
   const [giftCard, setGiftCard] = useState<
     import('@shul-store/shared').GiftCard | null | 'missing'
@@ -164,8 +166,9 @@ export function CheckoutScreen({
     if (!clean) return;
     setError('');
 
-    // If currently on account checkout screen and looking for customer, check if it matches a customer barcode/account
-    if (payment === 'account' && !selectedCustomer) {
+    // If currently on a customer-bound tender and looking for a customer,
+    // check if it matches a customer barcode/account
+    if ((payment === 'account' || payment === 'loyalty') && !selectedCustomer) {
       const customer = await window.storeApi.customers.lookupBarcode(clean);
       if (customer) {
         setSelectedCustomer(customer);
@@ -401,6 +404,25 @@ export function CheckoutScreen({
   );
   const remainderCents =
     (totals?.totalCents ?? 0) - benefitCoversCents - benefitWaivedTaxCents;
+  const loyaltyPointValueCents = settings?.loyaltyPointValueCents ?? 1;
+  const loyaltyRedeemPoints = Math.max(
+    0,
+    Math.round(Number(loyaltyPoints) || 0),
+  );
+  const loyaltyCoverCents = Math.min(
+    loyaltyRedeemPoints * loyaltyPointValueCents,
+    totals?.totalCents ?? 0,
+  );
+  const loyaltyRemainderCents = Math.max(
+    0,
+    (totals?.totalCents ?? 0) - loyaltyCoverCents,
+  );
+  const loyaltyMaxRedeem = selectedCustomer
+    ? Math.min(
+        selectedCustomer.loyaltyPoints,
+        Math.floor((totals?.totalCents ?? 0) / loyaltyPointValueCents),
+      )
+    : 0;
 
   // Feed the customer-facing display a live view of the cart. The context
   // endpoint is checkout-scoped so staff cashiers can publish too (the full
@@ -497,7 +519,12 @@ export function CheckoutScreen({
   // Customer search with race-condition protection
   useEffect(() => {
     const currentReqId = ++searchReqIdRef.current;
-    if (payment === 'account' && customerQuery.trim().length >= 1) {
+    if (
+      (payment === 'account' ||
+        payment === 'loyalty' ||
+        (!payment && settings?.loyaltyEnabled)) &&
+      customerQuery.trim().length >= 1
+    ) {
       void window.storeApi.customers
         .search(customerQuery, false)
         .then((matches) => {
@@ -508,7 +535,7 @@ export function CheckoutScreen({
     } else {
       setCustomerMatches([]);
     }
-  }, [payment, customerQuery]);
+  }, [payment, customerQuery, settings?.loyaltyEnabled]);
 
   // Check account limits & warnings
   const saleTotalCents = totals?.totalCents ?? 0;
@@ -581,6 +608,40 @@ export function CheckoutScreen({
           return;
         }
         paymentInput = { method: 'gift_card', code };
+      } else if (payment === 'loyalty') {
+        if (!selectedCustomer) {
+          setError('Please select a customer.');
+          return;
+        }
+        const redeem = Math.max(0, Math.round(Number(loyaltyPoints) || 0));
+        if (redeem <= 0) {
+          setError('Enter how many points to redeem.');
+          return;
+        }
+        const covered = redeem * (settings?.loyaltyPointValueCents ?? 1);
+        let remainder:
+          import('@shul-store/shared').RemainderPayment | undefined;
+        const left = (totals?.totalCents ?? 0) - covered;
+        if (left > 0) {
+          if (remainderMethod === 'cash') {
+            remainder = {
+              method: 'cash' as const,
+              cashReceivedCents: cashReceivedCents ?? -1,
+            };
+          } else {
+            remainder = {
+              method: 'external_terminal' as const,
+              approved: true,
+              terminalReference: null,
+            };
+          }
+        }
+        paymentInput = {
+          method: 'loyalty',
+          customerId: selectedCustomer.id,
+          pointsRedeemed: redeem,
+          remainder,
+        };
       } else if (payment === 'snap_ebt' || payment === 'wic') {
         if (benefitEligibleCents <= 0) {
           setError(
@@ -625,15 +686,21 @@ export function CheckoutScreen({
           priceOverrideCents: line.priceOverrideCents ?? null,
         })),
         payment: paymentInput,
+        // Attaching the customer earns them loyalty points on any tender.
+        customerId: selectedCustomer?.id ?? null,
       };
 
       // Cash tenders kick the drawer as soon as the tender is taken (the
       // cashier needs it open to give change); a failure never blocks a sale.
       const cashTaken =
         payment === 'cash' ||
-        ((payment === 'snap_ebt' || payment === 'wic') &&
-          remainderCents > 0 &&
-          remainderMethod === 'cash');
+        ((payment === 'snap_ebt' ||
+          payment === 'wic' ||
+          payment === 'loyalty') &&
+          remainderMethod === 'cash' &&
+          (payment === 'loyalty'
+            ? loyaltyRemainderCents > 0
+            : remainderCents > 0));
       if (cashTaken) {
         void window.storeApi.drawer
           .open()
@@ -677,6 +744,7 @@ export function CheckoutScreen({
           priceOverrideCents: c.priceOverrideCents ?? null,
         })),
         idempotencyKey: completionKey.current,
+        customerId: selectedCustomer?.id ?? null,
       };
 
       const result = await window.storeApi.payments.initiateCharge(input);
@@ -1038,6 +1106,67 @@ export function CheckoutScreen({
 
         {!payment ? (
           <div style={{ display: 'grid', gap: '8px' }}>
+            {settings?.loyaltyEnabled &&
+              (selectedCustomer ? (
+                <p style={{ fontSize: '13px', margin: '0' }}>
+                  {selectedCustomer.name} earns loyalty points on this sale
+                  <button
+                    type="button"
+                    style={{
+                      border: 0,
+                      background: 'transparent',
+                      padding: '0 0 0 8px',
+                      color: '#1f5e3f',
+                      fontSize: '12px',
+                    }}
+                    onClick={() => {
+                      setSelectedCustomer(null);
+                      setCustomerQuery('');
+                    }}
+                  >
+                    Remove
+                  </button>
+                </p>
+              ) : (
+                <label style={{ fontSize: '13px' }}>
+                  Customer for loyalty points (optional)
+                  <input
+                    placeholder="Search name or account #…"
+                    value={customerQuery}
+                    onChange={(e) => setCustomerQuery(e.target.value)}
+                  />
+                </label>
+              ))}
+            {settings?.loyaltyEnabled &&
+              !selectedCustomer &&
+              customerMatches.length > 0 && (
+                <div
+                  className="search-results"
+                  style={{
+                    gridTemplateColumns: '1fr',
+                    maxHeight: '160px',
+                    overflowY: 'auto',
+                  }}
+                >
+                  {customerMatches.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCustomer(c);
+                        setCustomerQuery('');
+                        setCustomerMatches([]);
+                      }}
+                      style={{ padding: '8px', textAlign: 'left' }}
+                    >
+                      <strong>{c.name}</strong>
+                      <span style={{ fontSize: '12px' }}>
+                        Acct #{c.accountNumber} · {c.loyaltyPoints} pts
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
             <button
               className="primary"
               disabled={!cart.length || insufficient}
@@ -1094,6 +1223,23 @@ export function CheckoutScreen({
             >
               Gift card
             </button>
+
+            {settings?.loyaltyEnabled && (
+              <button
+                disabled={!cart.length || insufficient || isZeroTotal}
+                title={
+                  isZeroTotal
+                    ? 'Loyalty tender is not available for $0.00 sales'
+                    : ''
+                }
+                onClick={() => {
+                  setLoyaltyPoints('');
+                  setPayment('loyalty');
+                }}
+              >
+                Loyalty points
+              </button>
+            )}
 
             {settings?.snapAccepted && (
               <button
@@ -1268,6 +1414,175 @@ export function CheckoutScreen({
             >
               {completing ? 'Processing…' : 'Charge gift card'}
             </button>
+            <button disabled={completing} onClick={() => setPayment(null)}>
+              Back
+            </button>
+          </div>
+        ) : payment === 'loyalty' ? (
+          <div className="pay-box">
+            <h4>Loyalty points</h4>
+            <p>
+              Amount due: <b>{money(totals?.totalCents ?? 0)}</b>
+            </p>
+            {!selectedCustomer ? (
+              <div>
+                <label>
+                  Select customer
+                  <input
+                    placeholder="Search by name, account #, or scan barcode…"
+                    value={customerQuery}
+                    onChange={(e) => setCustomerQuery(e.target.value)}
+                  />
+                </label>
+                {customerMatches.length > 0 && (
+                  <div
+                    className="search-results"
+                    style={{
+                      gridTemplateColumns: '1fr',
+                      maxHeight: '180px',
+                      overflowY: 'auto',
+                    }}
+                  >
+                    {customerMatches.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedCustomer(c);
+                          setLoyaltyPoints(
+                            String(
+                              Math.min(
+                                c.loyaltyPoints,
+                                Math.floor(
+                                  (totals?.totalCents ?? 0) /
+                                    loyaltyPointValueCents,
+                                ),
+                              ),
+                            ),
+                          );
+                        }}
+                        style={{ padding: '8px', textAlign: 'left' }}
+                      >
+                        <strong>{c.name}</strong>
+                        <span style={{ fontSize: '12px' }}>
+                          Acct #{c.accountNumber} · {c.loyaltyPoints} pts
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  style={{ marginTop: '10px' }}
+                  onClick={() => setCreatingCustomer(true)}
+                >
+                  + New customer
+                </button>
+              </div>
+            ) : (
+              <>
+                <p style={{ fontSize: '13px' }}>
+                  {selectedCustomer.name} — balance:{' '}
+                  <b>{selectedCustomer.loyaltyPoints} pts</b> (
+                  {formatMoney(
+                    selectedCustomer.loyaltyPoints * loyaltyPointValueCents,
+                  )}
+                  )
+                  <button
+                    type="button"
+                    style={{
+                      border: 0,
+                      background: 'transparent',
+                      padding: '0 0 0 8px',
+                      color: '#1f5e3f',
+                      fontSize: '12px',
+                    }}
+                    onClick={() => setSelectedCustomer(null)}
+                  >
+                    Change
+                  </button>
+                </p>
+                <label>
+                  Points to redeem{' '}
+                  <em>Max {loyaltyMaxRedeem} pts for this sale</em>
+                  <input
+                    type="number"
+                    min={0}
+                    max={loyaltyMaxRedeem}
+                    step={1}
+                    value={loyaltyPoints}
+                    autoFocus
+                    onChange={(e) => setLoyaltyPoints(e.target.value)}
+                  />
+                </label>
+                <p style={{ fontSize: '13px' }}>
+                  Covers <b>{money(loyaltyCoverCents)}</b>
+                  {loyaltyRemainderCents > 0 && (
+                    <>
+                      {' '}
+                      — remaining <b>{money(loyaltyRemainderCents)}</b> by
+                      another tender
+                    </>
+                  )}
+                </p>
+                {loyaltyRemainderCents > 0 && (
+                  <>
+                    <label>
+                      Remainder paid by
+                      <select
+                        value={remainderMethod}
+                        onChange={(e) =>
+                          setRemainderMethod(
+                            e.target.value === 'cash'
+                              ? 'cash'
+                              : 'external_terminal',
+                          )
+                        }
+                      >
+                        <option value="cash">Cash</option>
+                        <option value="external_terminal">
+                          External card terminal
+                        </option>
+                      </select>
+                    </label>
+                    {remainderMethod === 'cash' && (
+                      <label>
+                        Cash received for remainder ($)
+                        <input
+                          type="number"
+                          min={loyaltyRemainderCents / 100}
+                          step="0.01"
+                          value={cash}
+                          onChange={(e) => setCash(e.target.value)}
+                        />
+                      </label>
+                    )}
+                  </>
+                )}
+                {selectedCustomer.loyaltyPoints <= 0 && (
+                  <div className="alert">
+                    This customer has no loyalty points yet.
+                  </div>
+                )}
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    className="primary"
+                    disabled={
+                      completing ||
+                      loyaltyRedeemPoints <= 0 ||
+                      loyaltyRedeemPoints > selectedCustomer.loyaltyPoints ||
+                      (loyaltyRemainderCents > 0 &&
+                        remainderMethod === 'cash' &&
+                        (cashReceivedCents === null ||
+                          cashReceivedCents < loyaltyRemainderCents))
+                    }
+                    onClick={() => void complete()}
+                  >
+                    {completing ? 'Completing…' : 'Complete sale'}
+                  </button>
+                </div>
+              </>
+            )}
             <button disabled={completing} onClick={() => setPayment(null)}>
               Back
             </button>

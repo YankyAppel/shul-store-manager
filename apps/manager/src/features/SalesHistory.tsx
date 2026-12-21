@@ -111,6 +111,19 @@ export function SalesHistory({
     }
   }
 
+  /** For a loyalty sale: how much of the refund comes back as points and
+   *  how much the cashier still owes the customer in money. */
+  function refundLoyaltySplit(amountCents: number) {
+    if (!refundable?.creditsLoyalty)
+      return { points: 0, remainderCents: amountCents };
+    const pointValue = Math.max(1, refundable.loyaltyPointValueCents);
+    const points = Math.min(
+      refundable.loyaltyRestorablePoints,
+      Math.floor(amountCents / pointValue),
+    );
+    return { points, remainderCents: amountCents - points * pointValue };
+  }
+
   function refundSelectionError() {
     if (!refundable) return null;
     const lines = refundable.items
@@ -153,9 +166,11 @@ export function SalesHistory({
       setRefundError('A reason is required for every refund.');
       return;
     }
+    const loyaltySplit = refundLoyaltySplit(calculation.amountCents);
     const needsTerminal =
       !refundable.creditsGiftCard &&
-      (refundable.method === 'external_terminal' ||
+      ((refundable.method === 'external_terminal' &&
+        (!refundable.creditsLoyalty || loyaltySplit.remainderCents > 0)) ||
         (refundable.method === 'integrated_card' && refundFallback));
     if (needsTerminal && !refundTerminalReference.trim()) {
       setRefundError('Enter the physical terminal reference.');
@@ -165,9 +180,15 @@ export function SalesHistory({
       !window.confirm(
         refundable.creditsGiftCard
           ? `Refund ${formatMoney(calculation.amountCents)} back onto the gift card?`
-          : `Refund ${formatMoney(calculation.amountCents)} via ${
-              refundFallback ? 'external terminal' : refundable.method
-            }?`,
+          : refundable.creditsLoyalty
+            ? `Refund ${formatMoney(calculation.amountCents)}: return ${loyaltySplit.points} loyalty points${
+                loyaltySplit.remainderCents > 0
+                  ? ` and pay ${formatMoney(loyaltySplit.remainderCents)} via external terminal`
+                  : ''
+              }?`
+            : `Refund ${formatMoney(calculation.amountCents)} via ${
+                refundFallback ? 'external terminal' : refundable.method
+              }?`,
       )
     )
       return;
@@ -755,13 +776,15 @@ export function SalesHistory({
                   ? 'The processor refund did not complete — process it on the physical terminal, then record its reference below.'
                   : refundable.creditsGiftCard
                     ? 'The amount is credited back onto the gift card automatically — no terminal needed.'
-                    : refundable.method === 'external_terminal'
-                      ? 'Process the refund on the physical terminal, then record its reference below.'
-                      : refundable.method === 'integrated_card'
-                        ? 'The refund is sent to the payment terminal automatically.'
-                        : refundable.method === 'account'
-                          ? 'The amount is credited back to the customer’s account.'
-                          : 'Refund with cash from the drawer.'}
+                    : refundable.creditsLoyalty
+                      ? 'Points are returned to the customer\u2019s loyalty balance automatically; refund only the remaining amount on the physical terminal.'
+                      : refundable.method === 'external_terminal'
+                        ? 'Process the refund on the physical terminal, then record its reference below.'
+                        : refundable.method === 'integrated_card'
+                          ? 'The refund is sent to the payment terminal automatically.'
+                          : refundable.method === 'account'
+                            ? 'The amount is credited back to the customer’s account.'
+                            : 'Refund with cash from the drawer.'}
               </p>
               {refundError && <div className="alert">{refundError}</div>}
               {!refundError && refundSelectionError() && (
@@ -866,7 +889,10 @@ export function SalesHistory({
                     />
                   </label>
                   {((refundable.method === 'external_terminal' &&
-                    !refundable.creditsGiftCard) ||
+                    !refundable.creditsGiftCard &&
+                    (!refundable.creditsLoyalty ||
+                      refundLoyaltySplit(refundCalculation()?.amountCents ?? 0)
+                        .remainderCents > 0)) ||
                     refundFallback) && (
                     <label>
                       Physical terminal reference

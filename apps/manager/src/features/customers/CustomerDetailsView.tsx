@@ -3,6 +3,7 @@ import type {
   AccountPayment,
   Customer,
   CustomerLedgerEntry,
+  LoyaltyMovement,
   StoreSettings,
 } from '@shul-store/shared';
 import { CustomerEditorModal } from './CustomerEditorModal';
@@ -32,21 +33,57 @@ export function CustomerDetailsView({
   const [completedPayment, setCompletedPayment] =
     useState<AccountPayment | null>(null);
   const [statementModal, setStatementModal] = useState(false);
+  const [loyaltyMovements, setLoyaltyMovements] = useState<LoyaltyMovement[]>(
+    [],
+  );
+  const [loyaltyAdjustOpen, setLoyaltyAdjustOpen] = useState(false);
+  const [loyaltyAdjustAmount, setLoyaltyAdjustAmount] = useState('');
+  const [loyaltyAdjustNotes, setLoyaltyAdjustNotes] = useState('');
+  const [loyaltyAdjusting, setLoyaltyAdjusting] = useState(false);
   const [loading, setLoading] = useState(false);
 
   async function refresh() {
     setLoading(true);
     try {
-      const [c, l] = await Promise.all([
+      const [c, l, m] = await Promise.all([
         window.storeApi.customers.get(customerId),
         window.storeApi.customers.getLedger(customerId),
+        settings.loyaltyEnabled
+          ? window.storeApi.customers.loyaltyMovements(customerId)
+          : Promise.resolve([]),
       ]);
       setCustomer(c);
       setLedger(l);
+      setLoyaltyMovements(m);
     } catch (e) {
       setError(messageFrom(e));
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function submitLoyaltyAdjustment() {
+    if (!customer) return;
+    const amount = Math.round(Number(loyaltyAdjustAmount));
+    if (!amount || !Number.isFinite(amount)) {
+      setError('Enter a non-zero whole number of points.');
+      return;
+    }
+    setLoyaltyAdjusting(true);
+    try {
+      await window.storeApi.customers.adjustLoyalty(customer.id, {
+        operationId: crypto.randomUUID(),
+        amount,
+        notes: loyaltyAdjustNotes.trim() || null,
+      });
+      setLoyaltyAdjustOpen(false);
+      setLoyaltyAdjustAmount('');
+      setLoyaltyAdjustNotes('');
+      await refresh();
+    } catch (e) {
+      setError(messageFrom(e));
+    } finally {
+      setLoyaltyAdjusting(false);
     }
   }
 
@@ -272,6 +309,40 @@ export function CustomerDetailsView({
                 (Custom override limit)
               </small>
             )}
+            {settings.loyaltyEnabled && (
+              <div
+                style={{
+                  borderTop: '1px solid #eee',
+                  paddingTop: '12px',
+                  marginTop: '14px',
+                  fontSize: '13px',
+                }}
+              >
+                <div
+                  style={{ display: 'flex', justifyContent: 'space-between' }}
+                >
+                  <span>Loyalty points:</span>
+                  <b>{customer.loyaltyPoints} pts</b>
+                </div>
+                <div
+                  style={{ display: 'flex', justifyContent: 'space-between' }}
+                >
+                  <span>Point value:</span>
+                  <span>
+                    {formatMoney(
+                      customer.loyaltyPoints * settings.loyaltyPointValueCents,
+                    )}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  style={{ marginTop: '8px', width: '100%' }}
+                  onClick={() => setLoyaltyAdjustOpen(true)}
+                >
+                  Adjust points
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -284,6 +355,99 @@ export function CustomerDetailsView({
           onViewPayment={(pid) => void handleViewPaymentReceipt(pid)}
         />
       </div>
+
+      {settings.loyaltyEnabled && (
+        <div style={{ marginBottom: '12px' }}>
+          <h3 style={{ margin: '0 0 10px 0' }}>Loyalty point history</h3>
+          {loyaltyMovements.length === 0 ? (
+            <p style={{ color: '#777', fontSize: '13px' }}>
+              No loyalty movements yet.
+            </p>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Type</th>
+                    <th style={{ textAlign: 'right' }}>Points</th>
+                    <th>Notes</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loyaltyMovements.map((m) => (
+                    <tr key={m.id}>
+                      <td>{new Date(m.createdAt).toLocaleString()}</td>
+                      <td style={{ textTransform: 'capitalize' }}>{m.kind}</td>
+                      <td
+                        style={{
+                          textAlign: 'right',
+                          fontWeight: 'bold',
+                          color: m.amount < 0 ? '#87352a' : '#1f5e3f',
+                        }}
+                      >
+                        {m.amount > 0 ? `+${m.amount}` : m.amount}
+                      </td>
+                      <td>{m.notes ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {loyaltyAdjustOpen && (
+        <div className="modal-backdrop">
+          <div className="modal" style={{ maxWidth: '420px' }}>
+            <h3 style={{ margin: '0 0 12px 0' }}>Adjust loyalty points</h3>
+            <label>
+              Points adjustment <em>Negative removes points</em>
+              <input
+                type="number"
+                step={1}
+                value={loyaltyAdjustAmount}
+                autoFocus
+                onChange={(e) => setLoyaltyAdjustAmount(e.target.value)}
+                placeholder="e.g. 50 or -20"
+              />
+            </label>
+            <label>
+              Notes <em>Optional</em>
+              <input
+                value={loyaltyAdjustNotes}
+                onChange={(e) => setLoyaltyAdjustNotes(e.target.value)}
+                placeholder="Reason for the adjustment"
+              />
+            </label>
+            <div
+              style={{
+                display: 'flex',
+                gap: '8px',
+                justifyContent: 'flex-end',
+                marginTop: '12px',
+              }}
+            >
+              <button
+                type="button"
+                disabled={loyaltyAdjusting}
+                onClick={() => setLoyaltyAdjustOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="primary"
+                disabled={loyaltyAdjusting}
+                onClick={() => void submitLoyaltyAdjustment()}
+              >
+                {loyaltyAdjusting ? 'Saving…' : 'Apply adjustment'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {editing && (
         <CustomerEditorModal

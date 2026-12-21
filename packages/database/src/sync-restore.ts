@@ -12,6 +12,7 @@ import type {
   InventoryMovementPayload,
   KioskPayload,
   LedgerEntryPayload,
+  LoyaltyMovementPayload,
   PaymentTransactionPayload,
   ProductPayload,
   RefundPayload,
@@ -38,6 +39,7 @@ export interface RestoreCounts {
   refunds: number;
   giftCards: number;
   giftCardMovements: number;
+  loyaltyMovements: number;
   images: number;
 }
 
@@ -84,6 +86,7 @@ export function isBusinessDataEmpty(connection: SqliteDatabase): boolean {
     'customer_ledger',
     'gift_cards',
     'gift_card_movements',
+    'loyalty_movements',
   ];
   for (const table of tables) {
     const row = connection
@@ -116,6 +119,7 @@ export function hasBusinessRows(connection: SqliteDatabase): boolean {
     'kiosks',
     'gift_cards',
     'gift_card_movements',
+    'loyalty_movements',
   ];
   for (const table of tables) {
     const exists = connection
@@ -219,7 +223,8 @@ function applySettings(
   const current = connection
     .prepare(
       `SELECT logo_data_url, card_processing_enabled, card_processor_id,
-              snap_accepted, wic_accepted
+              snap_accepted, wic_accepted,
+              loyalty_enabled, loyalty_points_per_dollar, loyalty_point_value_cents
        FROM store_settings WHERE singleton_id = 1`,
     )
     .get() as
@@ -229,6 +234,9 @@ function applySettings(
         card_processor_id: string | null;
         snap_accepted: number;
         wic_accepted: number;
+        loyalty_enabled: number;
+        loyalty_points_per_dollar: number;
+        loyalty_point_value_cents: number;
       }
     | undefined;
   const logoDataUrl =
@@ -267,6 +275,22 @@ function applySettings(
       : payload.wicAccepted
         ? 1
         : 0;
+  // Loyalty config is absent on events written before it existed; absent
+  // keeps the local switches.
+  const loyaltyEnabled =
+    payload.loyaltyEnabled === undefined
+      ? ((current?.loyalty_enabled as number | undefined) ?? 0)
+      : payload.loyaltyEnabled
+        ? 1
+        : 0;
+  const loyaltyPointsPerDollar =
+    payload.loyaltyPointsPerDollar === undefined
+      ? ((current?.loyalty_points_per_dollar as number | undefined) ?? 1)
+      : payload.loyaltyPointsPerDollar;
+  const loyaltyPointValueCents =
+    payload.loyaltyPointValueCents === undefined
+      ? ((current?.loyalty_point_value_cents as number | undefined) ?? 1)
+      : payload.loyaltyPointValueCents;
   connection
     .prepare(
       `UPDATE store_settings SET
@@ -278,6 +302,7 @@ function applySettings(
         logo_data_url = ?, profile_completed = ?,
         card_processing_enabled = ?, card_processor_id = ?,
         snap_accepted = ?, wic_accepted = ?,
+        loyalty_enabled = ?, loyalty_points_per_dollar = ?, loyalty_point_value_cents = ?,
         updated_at = ?
        WHERE singleton_id = 1`,
     )
@@ -303,6 +328,9 @@ function applySettings(
       cardProcessorId,
       snapAccepted,
       wicAccepted,
+      loyaltyEnabled,
+      loyaltyPointsPerDollar,
+      loyaltyPointValueCents,
       payload.updatedAt ?? now(),
     );
 }
@@ -539,6 +567,15 @@ function applyCustomer(
       payload.createdAt,
       payload.updatedAt,
     );
+  // loyalty_points is a derived cache — movements may have replayed before
+  // this customer row; recompute so the balance converges.
+  connection
+    .prepare(
+      `UPDATE customers SET
+         loyalty_points = (SELECT COALESCE(SUM(amount), 0) FROM loyalty_movements WHERE customer_id = ?)
+       WHERE id = ?`,
+    )
+    .run(payload.id, payload.id);
 }
 
 function applyLedgerEntry(
@@ -665,12 +702,16 @@ function applySale(connection: SqliteDatabase, payload: SalePayload): void {
 
   if (payload.benefitPayment) {
     const benefit = payload.benefitPayment;
-    if (benefit.method === 'snap_ebt' || benefit.method === 'wic') {
+    if (
+      benefit.method === 'snap_ebt' ||
+      benefit.method === 'wic' ||
+      benefit.method === 'loyalty'
+    ) {
       connection
         .prepare(
           `INSERT INTO benefit_payments
-            (id, sale_id, method, amount_cents, terminal_reference, external_approved, created_at)
-           VALUES (?, ?, ?, ?, ?, 1, ?)
+            (id, sale_id, method, amount_cents, terminal_reference, external_approved, points_redeemed, created_at)
+           VALUES (?, ?, ?, ?, ?, 1, ?, ?)
            ON CONFLICT(id) DO NOTHING`,
         )
         .run(
@@ -679,6 +720,7 @@ function applySale(connection: SqliteDatabase, payload: SalePayload): void {
           benefit.method,
           benefit.amountCents,
           benefit.terminalReference,
+          benefit.loyaltyPointsRedeemed ?? null,
           payload.createdAt,
         );
     }
@@ -988,6 +1030,37 @@ function applyGiftCardMovement(
     .run(payload.giftCardId, payload.giftCardId);
 }
 
+function applyLoyaltyMovement(
+  connection: SqliteDatabase,
+  payload: LoyaltyMovementPayload,
+): void {
+  connection
+    .prepare(
+      `INSERT INTO loyalty_movements
+        (id, operation_id, customer_id, kind, amount, sale_id, notes, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(operation_id) DO NOTHING`,
+    )
+    .run(
+      payload.id,
+      payload.operationId,
+      payload.customerId,
+      payload.kind,
+      payload.amount,
+      payload.saleId,
+      payload.notes,
+      payload.createdAt,
+    );
+  // Points are derived = SUM(movements); converge after each applied movement.
+  connection
+    .prepare(
+      `UPDATE customers SET
+         loyalty_points = (SELECT COALESCE(SUM(amount), 0) FROM loyalty_movements WHERE customer_id = ?)
+       WHERE id = ?`,
+    )
+    .run(payload.customerId, payload.customerId);
+}
+
 export function applyOne(
   connection: SqliteDatabase,
   event: ValidatedRestoreEvent,
@@ -1061,6 +1134,10 @@ export function applyOne(
       );
       counts.giftCardMovements += 1;
       break;
+    case 'loyalty_movement':
+      applyLoyaltyMovement(connection, event.payload as LoyaltyMovementPayload);
+      counts.loyaltyMovements += 1;
+      break;
     case 'image':
       applyImage(connection, event.payload as ImagePayload, options?.imageSink);
       counts.images += 1;
@@ -1097,6 +1174,7 @@ export function restoreFromEvents(
     auditEvents: 0,
     giftCards: 0,
     giftCardMovements: 0,
+    loyaltyMovements: 0,
     images: 0,
     kiosks: 0,
     refunds: 0,

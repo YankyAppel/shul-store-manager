@@ -97,6 +97,7 @@ export interface PaymentRequest {
   chargeReference: string;
   idempotencyKey: string;
   lines: PaymentLineRequest[];
+  customerId?: string | null;
 }
 
 export interface PaymentActor {
@@ -433,6 +434,7 @@ export class PaymentService {
     });
     const snapshot = cartSnapshotSchema.parse({
       lines,
+      customerId: parsed.customerId ?? null,
       totals: {
         subtotalCents: calculated.subtotalCents,
         taxCents: calculated.taxCents,
@@ -492,10 +494,20 @@ export class PaymentService {
         priceOverrideCents,
       };
     });
+    const customerId =
+      request.customerId === undefined || request.customerId === null
+        ? null
+        : typeof request.customerId === 'string' &&
+            uuidPattern.test(request.customerId)
+          ? request.customerId
+          : (() => {
+              throw new PaymentError('invalid-request', 'Invalid customer');
+            })();
     return {
       chargeReference: request.chargeReference,
       idempotencyKey: request.idempotencyKey,
       lines,
+      customerId,
     };
   }
 
@@ -769,6 +781,7 @@ export class PaymentService {
             method: 'integrated_card',
             chargeReference,
           },
+          customerId: snapshot.customerId ?? null,
         },
         snapshot,
         tx.kiosk_id ? String(tx.kiosk_id) : null,

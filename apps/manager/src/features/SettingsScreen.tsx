@@ -790,6 +790,71 @@ export function SettingsScreen() {
                 Accept WIC — processed on the state WIC terminal and recorded
                 here as a manual tender
               </label>
+              <h3 style={{ margin: '0 0 4px 0' }}>Loyalty points</h3>
+              <label className="toggle">
+                <input
+                  type="checkbox"
+                  checked={settings.loyaltyEnabled}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      loyaltyEnabled: e.target.checked,
+                    })
+                  }
+                />{' '}
+                Enable loyalty points — customers earn points on purchases and
+                can pay with points
+              </label>
+              {settings.loyaltyEnabled && (
+                <>
+                  <label>
+                    Points per dollar{' '}
+                    <em>
+                      Whole points earned per $1 spent (after any points
+                      discount)
+                    </em>
+                    <input
+                      type="number"
+                      min={0}
+                      max={1000}
+                      step={1}
+                      value={settings.loyaltyPointsPerDollar}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          loyaltyPointsPerDollar: Math.max(
+                            0,
+                            Math.round(Number(e.target.value) || 0),
+                          ),
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    Point value (cents){' '}
+                    <em>
+                      How many cents one point is worth when redeemed (1 = $0.01
+                      per point)
+                    </em>
+                    <input
+                      type="number"
+                      min={1}
+                      max={10000}
+                      step={1}
+                      value={settings.loyaltyPointValueCents}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          loyaltyPointValueCents: Math.max(
+                            1,
+                            Math.round(Number(e.target.value) || 1),
+                          ),
+                        })
+                      }
+                    />
+                  </label>
+                </>
+              )}
               <h3 style={{ margin: '0 0 4px 0' }}>Updates</h3>
               <label>
                 Update feed URL{' '}

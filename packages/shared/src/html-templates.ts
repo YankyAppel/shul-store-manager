@@ -78,7 +78,12 @@ function receiptLogoImg(src: string | null | undefined): string {
   return `<div style="text-align:center;margin-bottom:6px"><img src="${escapeHtml(src)}" alt="" style="max-width:80%;max-height:16mm"></div>`;
 }
 
-export function receiptHtml({ sale, settings }: ReceiptData): string {
+export function receiptHtml({
+  sale,
+  settings,
+  loyaltyEarned,
+  loyaltyRedeemed,
+}: ReceiptData): string {
   const rows = sale.items
     .map(
       (item) =>
@@ -87,10 +92,24 @@ export function receiptHtml({ sale, settings }: ReceiptData): string {
     .join('');
 
   let paymentDetails = '';
-  if (sale.payment.method === 'cash') {
-    paymentDetails = `Cash ${formatCents(sale.payment.cashReceivedCents ?? 0)} · Change ${formatCents(sale.payment.changeDueCents ?? 0)}`;
+  if (sale.benefitPayment?.method === 'loyalty') {
+    const points =
+      loyaltyRedeemed ?? sale.benefitPayment.loyaltyPointsRedeemed ?? 0;
+    paymentDetails = `Loyalty points: ${points} pts (−${formatCents(sale.benefitPayment.amountCents)})`;
+    if (sale.payment.method !== 'loyalty' && sale.payment.amountCents > 0)
+      paymentDetails += '<br>';
+  }
+  if (sale.payment.method === 'cash' && sale.payment.amountCents > 0) {
+    paymentDetails += `Cash ${formatCents(sale.payment.cashReceivedCents ?? 0)} · Change ${formatCents(sale.payment.changeDueCents ?? 0)}`;
+  } else if (
+    sale.payment.method === 'external_terminal' &&
+    sale.payment.amountCents > 0
+  ) {
+    paymentDetails += `External terminal${sale.payment.terminalReference ? ` · Ref ${escapeHtml(sale.payment.terminalReference)}` : ''}`;
+  } else if (sale.payment.method === 'cash') {
+    paymentDetails += `Cash ${formatCents(sale.payment.cashReceivedCents ?? 0)} · Change ${formatCents(sale.payment.changeDueCents ?? 0)}`;
   } else if (sale.payment.method === 'external_terminal') {
-    paymentDetails = `External terminal${sale.payment.terminalReference ? ` · Ref ${escapeHtml(sale.payment.terminalReference)}` : ''}`;
+    paymentDetails += `External terminal${sale.payment.terminalReference ? ` · Ref ${escapeHtml(sale.payment.terminalReference)}` : ''}`;
   } else if (sale.payment.method === 'account') {
     const prev = sale.payment.previousBalanceCents ?? 0;
     const next = sale.payment.newBalanceCents ?? prev + sale.totalCents;
@@ -132,6 +151,7 @@ export function receiptHtml({ sale, settings }: ReceiptData): string {
     <b>Total: ${formatCents(sale.totalCents)}</b>
     <hr style="border:none;border-top:1px dotted #aaa;margin:8px 0">
     ${paymentDetails}
+    ${loyaltyEarned ? `<br>Points earned: ${loyaltyEarned} pts` : ''}
   </div>
   ${receiptBarcodeMarkup('sale', sale.receiptNumber)}
   ${settings.receiptFooter ? `<div class="footer">${escapeHtml(settings.receiptFooter)}</div>` : ''}
