@@ -432,6 +432,7 @@ const api: StoreApi = {
     margins: () => ipcRenderer.invoke('reports:margins'),
     print: (businessDate, report) =>
       ipcRenderer.invoke('reports:print', { businessDate, report }),
+    exportCsv: (input) => ipcRenderer.invoke('reports:exportCsv', input),
   },
 };
 

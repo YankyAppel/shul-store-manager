@@ -3639,6 +3639,81 @@ export class StoreDatabase {
     ).map((row) => this.getSale(row.id));
   }
 
+  /**
+   * Itemized sales export for accounting tools (QuickBooks etc.) — one CSV
+   * row per sale line for sales completed in [fromIso, toIso). Money columns
+   * are decimal dollars.
+   */
+  salesAccountingCsv(
+    fromIso: string,
+    toIso: string,
+  ): { csv: string; saleCount: number; rowCount: number } {
+    const categories = new Map<string, string>(
+      (
+        this.connection
+          .prepare(
+            'SELECT p.id, c.name FROM products p JOIN categories c ON c.id = p.category_id',
+          )
+          .all() as Array<{ id: string; name: string }>
+      ).map((row) => [row.id, row.name]),
+    );
+    const sales = (
+      this.connection
+        .prepare(
+          "SELECT id FROM sales WHERE status IN ('completed','refunded') AND completed_at >= ? AND completed_at < ? ORDER BY completed_at, receipt_number",
+        )
+        .all(fromIso, toIso) as Array<{ id: string }>
+    ).map((row) => this.getSale(row.id));
+
+    const money = (cents: number) => (cents / 100).toFixed(2);
+    const field = (value: string | number | null | undefined): string => {
+      const text = value === null || value === undefined ? '' : String(value);
+      return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+    };
+    const rows: string[] = [
+      'Date,Receipt #,Channel,Status,Customer,Product,Category,Quantity,Unit,Unit Price,Subtotal,Tax,Line Total,Tender,Tender Amount,Benefit,Benefit Amount,Sale Total',
+    ];
+    for (const sale of sales) {
+      const date = sale.completedAt ?? sale.createdAt;
+      const customer = sale.customer?.name ?? '';
+      for (const item of sale.items) {
+        rows.push(
+          [
+            field(date ? date.slice(0, 10) : ''),
+            field(sale.receiptNumber),
+            field(sale.channel),
+            field(sale.status),
+            field(customer),
+            field(item.productName),
+            field(categories.get(item.productId) ?? ''),
+            field(
+              Number.isInteger(item.quantity)
+                ? item.quantity
+                : item.quantity.toFixed(3),
+            ),
+            field(item.unit ?? ''),
+            field(money(item.unitSellingPriceCents)),
+            field(money(item.lineSubtotalCents)),
+            field(money(item.taxCents)),
+            field(money(item.lineTotalCents)),
+            field(sale.payment.method),
+            field(money(sale.payment.amountCents)),
+            field(sale.benefitPayment?.method ?? ''),
+            field(
+              sale.benefitPayment ? money(sale.benefitPayment.amountCents) : '',
+            ),
+            field(money(sale.totalCents)),
+          ].join(','),
+        );
+      }
+    }
+    return {
+      csv: rows.join('\r\n') + '\r\n',
+      saleCount: sales.length,
+      rowCount: rows.length - 1,
+    };
+  }
+
   lookupReceiptBarcode(value: string):
     | { kind: 'sale'; sale: Sale }
     | { kind: 'refund'; refund: Refund; sale: Sale }
