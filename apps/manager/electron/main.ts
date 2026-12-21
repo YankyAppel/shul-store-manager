@@ -1157,7 +1157,9 @@ function registerIpc(): void {
       const product = database.createProduct(productInputSchema.parse(input));
       database.addInventoryMovement({
         productId: product.id,
-        quantityChange: quantity,
+        // Weighted products track stock in milli-units.
+        quantityChange:
+          product.soldBy === 'weight' ? quantity * 1000 : quantity,
         reason: 'stock_received',
         notes: 'Opening stock for product added during sale',
       });

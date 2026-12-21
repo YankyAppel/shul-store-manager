@@ -280,6 +280,11 @@ function applyProduct(
   payload: ProductPayload,
 ): void {
   if (payload.imageId) ensureImageStub(connection, payload.imageId);
+  const previousSoldBy = (
+    connection
+      .prepare('SELECT sold_by FROM products WHERE id = ?')
+      .get(payload.id) as { sold_by: string | null } | undefined
+  )?.sold_by;
   connection
     .prepare(
       `INSERT INTO products
@@ -316,25 +321,106 @@ function applyProduct(
       payload.updatedAt,
     );
   // Barcodes are the product's owned children: replace them wholesale so a
-  // replayed product always reflects exactly its snapshot.
-  connection
-    .prepare('DELETE FROM product_barcodes WHERE product_id = ?')
-    .run(payload.id);
-  const insertBarcode = connection.prepare(
-    `INSERT INTO product_barcodes (id, product_id, value, kind, position, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-  );
-  for (const barcode of payload.barcodes) {
-    insertBarcode.run(
-      barcode.id,
-      payload.id,
-      barcode.value,
-      barcode.kind,
-      barcode.position,
-      payload.createdAt,
+  // replayed product always reflects exactly its snapshot — but only when the
+  // set actually changed: a no-op rewrite fires the held-reservation triggers
+  // and would make every product edit fail while a card charge is pending.
+  const incoming = payload.barcodes
+    .map((b) => `${b.value}|${b.kind}|${b.position}`)
+    .sort();
+  const existing = (
+    connection
+      .prepare(
+        'SELECT value, kind, position FROM product_barcodes WHERE product_id = ?',
+      )
+      .all(payload.id) as Array<{
+      value: string;
+      kind: string;
+      position: number;
+    }>
+  )
+    .map((b) => `${b.value}|${b.kind}|${b.position}`)
+    .sort();
+  if (JSON.stringify(incoming) !== JSON.stringify(existing)) {
+    connection
+      .prepare('DELETE FROM product_barcodes WHERE product_id = ?')
+      .run(payload.id);
+    const insertBarcode = connection.prepare(
+      `INSERT INTO product_barcodes (id, product_id, value, kind, position, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
     );
+    for (const barcode of payload.barcodes) {
+      insertBarcode.run(
+        barcode.id,
+        payload.id,
+        barcode.value,
+        barcode.kind,
+        barcode.position,
+        payload.createdAt,
+      );
+    }
   }
   applyProductVendors(connection, payload.id, payload.vendors);
+  // A sold-by change rescales stock on EVERY device that applies the winning
+  // product edit — the rescale movement itself is deliberately not synced, so
+  // two registers changing the same product can't apply the correction twice.
+  const nextSoldBy = payload.soldBy ?? 'each';
+  if (previousSoldBy && previousSoldBy !== nextSoldBy) {
+    const stockRow = connection
+      .prepare(
+        'SELECT COALESCE(SUM(quantity_change), 0) AS stock FROM inventory_movements WHERE product_id = ?',
+      )
+      .get(payload.id) as { stock: number };
+    const stock = Number(stockRow.stock);
+    if (stock !== 0) {
+      const correction =
+        nextSoldBy === 'weight'
+          ? stock * 1000 - stock
+          : Math.round(stock / 1000) - stock;
+      connection
+        .prepare(
+          `INSERT INTO inventory_movements
+            (id, operation_id, product_id, quantity_change, reason, occurred_at, device_id,
+             related_sale_id, notes, expires_on, sequence)
+           VALUES (?, ?, ?, ?, 'stock_count_correction', ?, NULL, NULL, ?, NULL,
+             NULL)`,
+        )
+        .run(
+          cryptoUuid(),
+          cryptoUuid(),
+          payload.id,
+          correction,
+          payload.updatedAt,
+          `sold-by changed ${previousSoldBy} -> ${nextSoldBy}: stock rescaled`,
+        );
+    }
+  }
+}
+
+/** When a sold-by rescale (a local-only 'sold-by changed ...' correction) was
+ * recorded after a movement was written, that movement's quantity is still in
+ * the old units. Convert it to the product's current units so replays after a
+ * rescale don't corrupt stock. */
+function convertForRescale(
+  connection: SqliteDatabase,
+  productId: string,
+  occurredAt: string,
+  quantityChange: number,
+): number {
+  const rescale = connection
+    .prepare(
+      `SELECT occurred_at FROM inventory_movements
+       WHERE product_id = ? AND notes LIKE 'sold-by changed%'
+       ORDER BY occurred_at DESC LIMIT 1`,
+    )
+    .get(productId) as { occurred_at: string } | undefined;
+  if (!rescale || occurredAt > rescale.occurred_at) return quantityChange;
+  const product = connection
+    .prepare('SELECT sold_by FROM products WHERE id = ?')
+    .get(productId) as { sold_by: string } | undefined;
+  if (!product) return quantityChange;
+  return product.sold_by === 'weight'
+    ? quantityChange * 1000
+    : Math.round(quantityChange / 1000);
 }
 
 function applyInventoryMovement(
@@ -538,7 +624,15 @@ function applySale(connection: SqliteDatabase, payload: SalePayload): void {
   }
 
   for (const movement of payload.inventoryMovements) {
-    applyInventoryMovement(connection, movement);
+    applyInventoryMovement(connection, {
+      ...movement,
+      quantityChange: convertForRescale(
+        connection,
+        movement.productId,
+        movement.occurredAt,
+        movement.quantityChange,
+      ),
+    });
   }
   if (payload.ledgerEntry) {
     applyLedgerEntry(connection, payload.ledgerEntry);
@@ -632,9 +726,34 @@ function applyRefund(connection: SqliteDatabase, payload: RefundPayload): void {
       );
   }
   for (const movement of payload.inventoryMovements) {
-    applyInventoryMovement(connection, movement);
+    applyInventoryMovement(connection, {
+      ...movement,
+      quantityChange: convertForRescale(
+        connection,
+        movement.productId,
+        movement.occurredAt,
+        movement.quantityChange,
+      ),
+    });
   }
   if (payload.ledgerEntry) applyLedgerEntry(connection, payload.ledgerEntry);
+  // Mirror the local recordRefund post-step: a fully refunded sale is marked
+  // 'refunded', otherwise receiving devices keep it 'completed' forever.
+  const remaining = connection
+    .prepare(
+      `SELECT COUNT(*) AS count
+       FROM sale_items si
+       WHERE si.sale_id = ?
+         AND si.quantity > COALESCE(
+           (SELECT SUM(ri.quantity) FROM refund_items ri WHERE ri.sale_item_id = si.id),
+           0
+         )`,
+    )
+    .get(payload.saleId) as { count: number };
+  if (Number(remaining.count) === 0)
+    connection
+      .prepare("UPDATE sales SET status = 'refunded' WHERE id = ?")
+      .run(payload.saleId);
 }
 
 function applyPaymentTransaction(
@@ -652,16 +771,17 @@ function applyPaymentTransaction(
     .prepare(
       `INSERT INTO payment_transactions (
         id, charge_reference, processor_id, amount_cents, status,
-        processor_transaction_id, card_brand, card_last4,
+        processor_transaction_id, card_brand, card_last4, authorized_amount_cents,
         sale_id, cart_snapshot_json, idempotency_key,
         kiosk_id, snapshot_hash, processor_config_hash, origin_channel, attention_reason,
         resolved_at, resolved_by_note, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         status = excluded.status,
         processor_transaction_id = excluded.processor_transaction_id,
         card_brand = excluded.card_brand,
         card_last4 = excluded.card_last4,
+        authorized_amount_cents = COALESCE(excluded.authorized_amount_cents, payment_transactions.authorized_amount_cents),
         sale_id = excluded.sale_id,
         cart_snapshot_json = COALESCE(excluded.cart_snapshot_json, payment_transactions.cart_snapshot_json),
         resolved_at = excluded.resolved_at,
@@ -677,6 +797,7 @@ function applyPaymentTransaction(
       payload.processorTransactionId,
       payload.cardBrand,
       payload.cardLast4,
+      payload.authorizedAmountCents ?? null,
       payload.saleId ? String(payload.saleId) : null,
       payload.cartSnapshotJson ? String(payload.cartSnapshotJson) : null,
       payload.idempotencyKey ? String(payload.idempotencyKey) : null,

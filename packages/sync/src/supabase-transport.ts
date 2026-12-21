@@ -164,8 +164,10 @@ export class SupabaseTransport implements SyncTransport {
     for (;;) {
       const url =
         `${this.baseUrl}/sync_events?store_id=eq.${encodeURIComponent(storeId)}` +
-        `&sequence=gt.${afterSequence}` +
-        `&order=sequence.asc&select=event_id,store_id,sequence,entity_type,entity_id,operation,payload,created_at` +
+        `&sequence=gte.${afterSequence}` +
+        // Deterministic order: two devices can land the same sequence number,
+        // so tie-break on event_id instead of whatever the server returns.
+        `&order=sequence.asc,event_id.asc&select=event_id,store_id,sequence,entity_type,entity_id,operation,payload,created_at` +
         `&limit=${this.pageSize}&offset=${offset}`;
       let response: Response;
       try {

@@ -88,7 +88,7 @@ export function CheckoutScreen({
 
   const [chargeReference, setChargeReference] = useState<string | null>(null);
   const [chargeStatus, setChargeStatus] = useState<
-    'idle' | 'initiating' | 'pending' | 'declined' | 'error'
+    'idle' | 'initiating' | 'pending' | 'declined' | 'error' | 'needs_attention'
   >('idle');
   const [chargeError, setChargeError] = useState<string | null>(null);
   const [cash, setCash] = useState('');
@@ -600,6 +600,16 @@ export function CheckoutScreen({
         completionKey.current = crypto.randomUUID();
       } else if (result.status === 'unknown') {
         setChargeStatus('pending');
+      } else {
+        // 'needs-attention' (e.g. a tip changed the authorized amount) and any
+        // other state that can never produce a sale on this screen. The
+        // authorization may be live, so no retry or alternate tender is
+        // offered — that could double-charge or strand the original auth.
+        setChargeStatus('needs_attention');
+        setChargeError(
+          result.attentionReason ??
+            'The charge needs manager attention - resolve it from Sales history.',
+        );
       }
     } catch (e: unknown) {
       setChargeStatus('error');
@@ -637,6 +647,14 @@ export function CheckoutScreen({
           result.errorMessage || 'An error occurred during payment',
         );
         completionKey.current = crypto.randomUUID();
+      } else if (result.status !== 'unknown') {
+        // 'needs-attention' and friends never produce a sale on this screen,
+        // and the authorization may be live — block retry/alternate tender.
+        setChargeStatus('needs_attention');
+        setChargeError(
+          result.attentionReason ??
+            'The charge needs manager attention - resolve it from Sales history.',
+        );
       }
     } catch (e: unknown) {
       setChargeStatus('error');
@@ -1175,6 +1193,19 @@ export function CheckoutScreen({
                   >
                     Retry charge
                   </button>
+                </div>
+              </div>
+            )}
+            {chargeStatus === 'needs_attention' && (
+              <div
+                className="alert"
+                style={{ background: '#fdeded', color: '#842029' }}
+              >
+                {chargeError ??
+                  'The charge needs manager attention - resolve it from Sales history.'}
+                <div style={{ marginTop: '12px', fontSize: '13px' }}>
+                  Do not retry or take another tender - the card authorization
+                  may still be live.
                 </div>
               </div>
             )}

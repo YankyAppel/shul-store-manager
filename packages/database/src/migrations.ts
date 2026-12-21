@@ -1556,6 +1556,15 @@ export const migrations: Migration[] = [
       ALTER TABLE device_settings ADD COLUMN cash_drawer_port TEXT CHECK (cash_drawer_port IS NULL OR length(cash_drawer_port) <= 200);
     `,
   },
+  {
+    version: 36,
+    name: 'payment_authorized_amount',
+    sql: `
+      -- The amount the processor actually authorized (may exceed the requested
+      -- total when the terminal collected a tip). NULL = not reported.
+      ALTER TABLE payment_transactions ADD COLUMN authorized_amount_cents INTEGER CHECK (authorized_amount_cents IS NULL OR authorized_amount_cents >= 0);
+    `,
+  },
 ];
 export function runMigrations(db: SqliteDatabase): void {
   db.pragma('foreign_keys = ON');
