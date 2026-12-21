@@ -2,9 +2,19 @@ import { z } from 'zod';
 
 /* Physical inventory counts and expiry tracking. */
 
-const dateOnly = z
+export const dateOnly = z
   .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected a YYYY-MM-DD date');
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected a YYYY-MM-DD date')
+  .refine(
+    (value) => {
+      const parsed = new Date(`${value}T00:00:00Z`);
+      return (
+        !Number.isNaN(parsed.getTime()) &&
+        parsed.toISOString().slice(0, 10) === value
+      );
+    },
+    { message: 'Not a real calendar date' },
+  );
 
 export const stockCountSchema = z.object({
   id: z.string().uuid(),

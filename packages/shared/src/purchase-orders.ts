@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { dateOnly } from './stocktake.js';
 
 /**
  * Purchase orders. A PO is created from the reviewed buying list, sent to the
@@ -92,6 +93,8 @@ export interface PurchaseOrderSummary {
 export const receiveLineSchema = z.object({
   lineId: z.string().uuid(),
   quantity: z.number().int().min(0).max(1_000_000),
+  /** Expiry date of the received batch; feeds the FEFO report. */
+  expiresOn: dateOnly.optional(),
 });
 export const receivePurchaseOrderInputSchema = z.object({
   lines: receiveLineSchema.array().min(1),

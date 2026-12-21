@@ -1643,6 +1643,7 @@ export class StoreDatabase {
             reason: 'stock_received',
             notes: line.notes,
             deviceId,
+            expiresOn: line.expiresOn,
           });
         });
         this.addAudit('purchase_order.received', 'purchase_order', order.id, {
@@ -5835,36 +5836,39 @@ export class StoreDatabase {
            WHERE product_id = ? ORDER BY occurred_at, sequence`,
         )
         .all(product.id) as Row[];
-      // Build receipt batches (positive movements carrying an expiry).
+      // Net movements chronologically: a depletion can only consume stock
+      // that had already been received when it happened. Untracked (no-expiry)
+      // stock absorbs depletions first; the rest eat the earliest-expiring
+      // batch on hand at that moment (FEFO).
       const batches: { expiresOn: string; remaining: number }[] = [];
-      const sorted = movements.slice();
+      let untracked = 0;
       for (const movement of movements) {
         const qty = Number(movement.quantity_change);
-        if (qty > 0 && movement.expires_on) {
-          batches.push({
-            expiresOn: String(movement.expires_on),
-            remaining: qty,
-          });
+        if (qty > 0) {
+          if (movement.expires_on) {
+            batches.push({
+              expiresOn: String(movement.expires_on),
+              remaining: qty,
+            });
+            batches.sort((a, b) => a.expiresOn.localeCompare(b.expiresOn));
+          } else {
+            untracked += qty;
+          }
+          continue;
+        }
+        let depletion = -qty;
+        const fromUntracked = Math.min(untracked, depletion);
+        untracked -= fromUntracked;
+        depletion -= fromUntracked;
+        for (const batch of batches) {
+          if (depletion === 0) break;
+          const used = Math.min(batch.remaining, depletion);
+          batch.remaining -= used;
+          depletion -= used;
         }
       }
       if (batches.length === 0) continue;
-      // Depletions consume earliest-expiry batches first.
-      batches.sort((a, b) => a.expiresOn.localeCompare(b.expiresOn));
-      let depletions = sorted.reduce(
-        (sum, m) => sum + Math.max(0, -Number(m.quantity_change)),
-        0,
-      );
-      const totalReceived = sorted.reduce(
-        (sum, m) => sum + Math.max(0, Number(m.quantity_change)),
-        0,
-      );
-      // Depletions beyond expiry-tracked stock eat the untracked portion first.
-      const tracked = batches.reduce((sum, b) => sum + b.remaining, 0);
-      depletions = Math.max(0, depletions - (totalReceived - tracked));
       for (const batch of batches) {
-        const used = Math.min(batch.remaining, depletions);
-        batch.remaining -= used;
-        depletions -= used;
         if (batch.remaining > 0 && batch.expiresOn <= horizon) {
           result.push({
             productId: product.id,
