@@ -2800,7 +2800,13 @@ export class StoreDatabase {
             );
           const eligibility = benefitEligibility(
             snapshots.map((line) => ({
-              product: line.product,
+              product:
+                line.priceOverrideCents !== null
+                  ? {
+                      ...line.product,
+                      salePriceCents: line.priceOverrideCents,
+                    }
+                  : line.product,
               quantity: line.quantity,
             })),
             settings,
