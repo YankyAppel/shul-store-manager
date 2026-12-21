@@ -40,8 +40,7 @@ const api: StoreApi = {
   },
   app: {
     getVersion: () => ipcRenderer.invoke('app:getVersion'),
-    openExternal: (url: string) =>
-      ipcRenderer.invoke('app:openExternal', url),
+    openExternal: (url: string) => ipcRenderer.invoke('app:openExternal', url),
   },
   updates: {
     check: () => ipcRenderer.invoke('updates:check'),
