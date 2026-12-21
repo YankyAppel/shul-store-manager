@@ -4227,10 +4227,9 @@ export class StoreDatabase {
               )
               .get(value.saleId) as { s: number }
           ).s;
-          const pointValue = Math.max(
-            1,
-            this.getSettings().loyaltyPointValueCents,
-          );
+          // Use the rate the sale was rung at so the split matches what the
+          // cashier confirmed, even if point value changed since.
+          const pointValue = Math.max(1, context.loyaltyPointValueCents);
           const restore = Math.min(
             loyaltyRedeemed - restored,
             Math.floor(calculation.amountCents / pointValue),
