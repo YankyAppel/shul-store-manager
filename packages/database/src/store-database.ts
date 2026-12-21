@@ -1408,12 +1408,17 @@ export class StoreDatabase {
               );
             correction = previous.stockQuantity / 1000 - previous.stockQuantity;
           }
-          this.insertInventoryMovement({
-            productId: id,
-            quantityChange: correction,
-            reason: 'stock_count_correction',
-            notes: `sold-by changed ${previous.soldBy} -> ${value.soldBy}: stock rescaled`,
-          });
+          // Not synced: remote devices derive the same correction from the
+          // product edit they apply, so two registers can't double-rescale.
+          this.insertInventoryMovement(
+            {
+              productId: id,
+              quantityChange: correction,
+              reason: 'stock_count_correction',
+              notes: `sold-by changed ${previous.soldBy} -> ${value.soldBy}: stock rescaled`,
+            },
+            { sync: false },
+          );
         }
         if (barcodeSetChanged) {
           this.connection
@@ -1661,6 +1666,7 @@ export class StoreDatabase {
   /** Movement insert without its own transaction, for callers already inside one. */
   private insertInventoryMovement(
     input: InventoryMovementInput,
+    options?: { sync?: boolean },
   ): InventoryMovement {
     const value = inventoryMovementInputSchema.parse(input);
     const id = randomUUID();
@@ -1688,7 +1694,7 @@ export class StoreDatabase {
         value.notes,
         value.expiresOn ?? null,
       );
-    this.enqueueEntity('inventory_movement', id);
+    if (options?.sync !== false) this.enqueueEntity('inventory_movement', id);
     this.addAudit('inventory.movement_added', 'product', value.productId, {
       movementId: id,
       quantityChange: value.quantityChange,
