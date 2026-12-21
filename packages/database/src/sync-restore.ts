@@ -280,6 +280,11 @@ function applyProduct(
   payload: ProductPayload,
 ): void {
   if (payload.imageId) ensureImageStub(connection, payload.imageId);
+  const previousSoldBy = (
+    connection
+      .prepare('SELECT sold_by FROM products WHERE id = ?')
+      .get(payload.id) as { sold_by: string | null } | undefined
+  )?.sold_by;
   connection
     .prepare(
       `INSERT INTO products
@@ -316,25 +321,79 @@ function applyProduct(
       payload.updatedAt,
     );
   // Barcodes are the product's owned children: replace them wholesale so a
-  // replayed product always reflects exactly its snapshot.
-  connection
-    .prepare('DELETE FROM product_barcodes WHERE product_id = ?')
-    .run(payload.id);
-  const insertBarcode = connection.prepare(
-    `INSERT INTO product_barcodes (id, product_id, value, kind, position, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-  );
-  for (const barcode of payload.barcodes) {
-    insertBarcode.run(
-      barcode.id,
-      payload.id,
-      barcode.value,
-      barcode.kind,
-      barcode.position,
-      payload.createdAt,
+  // replayed product always reflects exactly its snapshot — but only when the
+  // set actually changed: a no-op rewrite fires the held-reservation triggers
+  // and would make every product edit fail while a card charge is pending.
+  const incoming = payload.barcodes
+    .map((b) => `${b.value}|${b.kind}|${b.position}`)
+    .sort();
+  const existing = (
+    connection
+      .prepare(
+        'SELECT value, kind, position FROM product_barcodes WHERE product_id = ?',
+      )
+      .all(payload.id) as Array<{
+      value: string;
+      kind: string;
+      position: number;
+    }>
+  )
+    .map((b) => `${b.value}|${b.kind}|${b.position}`)
+    .sort();
+  if (JSON.stringify(incoming) !== JSON.stringify(existing)) {
+    connection
+      .prepare('DELETE FROM product_barcodes WHERE product_id = ?')
+      .run(payload.id);
+    const insertBarcode = connection.prepare(
+      `INSERT INTO product_barcodes (id, product_id, value, kind, position, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
     );
+    for (const barcode of payload.barcodes) {
+      insertBarcode.run(
+        barcode.id,
+        payload.id,
+        barcode.value,
+        barcode.kind,
+        barcode.position,
+        payload.createdAt,
+      );
+    }
   }
   applyProductVendors(connection, payload.id, payload.vendors);
+  // A sold-by change rescales stock on EVERY device that applies the winning
+  // product edit — the rescale movement itself is deliberately not synced, so
+  // two registers changing the same product can't apply the correction twice.
+  const nextSoldBy = payload.soldBy ?? 'each';
+  if (previousSoldBy && previousSoldBy !== nextSoldBy) {
+    const stockRow = connection
+      .prepare(
+        'SELECT COALESCE(SUM(quantity_change), 0) AS stock FROM inventory_movements WHERE product_id = ?',
+      )
+      .get(payload.id) as { stock: number };
+    const stock = Number(stockRow.stock);
+    if (stock !== 0) {
+      const correction =
+        nextSoldBy === 'weight'
+          ? stock * 1000 - stock
+          : Math.round(stock / 1000) - stock;
+      connection
+        .prepare(
+          `INSERT INTO inventory_movements
+            (id, operation_id, product_id, quantity_change, reason, occurred_at, device_id,
+             related_sale_id, notes, expires_on, sequence)
+           VALUES (?, ?, ?, ?, 'stock_count_correction', ?, NULL, NULL, ?, NULL,
+             (SELECT COALESCE(MAX(sequence), 0) + 1 FROM inventory_movements))`,
+        )
+        .run(
+          cryptoUuid(),
+          cryptoUuid(),
+          payload.id,
+          correction,
+          payload.updatedAt,
+          `sold-by changed ${previousSoldBy} -> ${nextSoldBy}: stock rescaled`,
+        );
+    }
+  }
 }
 
 function applyInventoryMovement(
