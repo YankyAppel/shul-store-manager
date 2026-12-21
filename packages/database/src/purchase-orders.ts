@@ -32,6 +32,7 @@ export type ReceiveMovementSink = (input: {
   productId: string;
   quantity: number;
   notes: string;
+  expiresOn?: string;
 }) => void;
 
 function mapLine(row: Row): PurchaseOrderLine {
@@ -320,6 +321,7 @@ export class PurchaseOrderStore {
         productId: line.productId,
         quantity: received.quantity,
         notes: `Received on ${order.number} from ${order.vendorName}${value.notes ? ` — ${value.notes}` : ''}`,
+        ...(received.expiresOn ? { expiresOn: received.expiresOn } : {}),
       });
     }
     const remaining = this.connection

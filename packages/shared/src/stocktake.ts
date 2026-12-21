@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 /* Physical inventory counts and expiry tracking. */
 
-const dateOnly = z
+export const dateOnly = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected a YYYY-MM-DD date');
 

@@ -268,6 +268,7 @@ export function ReceiveModal({
 }) {
   const [order, setOrder] = useState<PurchaseOrder | null>(null);
   const [quantities, setQuantities] = useState<Record<string, string>>({});
+  const [expiries, setExpiries] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -291,7 +292,8 @@ export function ReceiveModal({
 
   async function submit() {
     if (!order) return;
-    const lines: { lineId: string; quantity: number }[] = [];
+    const lines: { lineId: string; quantity: number; expiresOn?: string }[] =
+      [];
     for (const line of order.lines) {
       const raw = quantities[line.id]?.trim() ?? '';
       const value = raw === '' ? 0 : Number(raw);
@@ -299,7 +301,13 @@ export function ReceiveModal({
         setError(`Enter a whole number for ${line.productName}.`);
         return;
       }
-      if (value > 0) lines.push({ lineId: line.id, quantity: value });
+      const expiresOn = expiries[line.id]?.trim() || undefined;
+      if (value > 0)
+        lines.push({
+          lineId: line.id,
+          quantity: value,
+          ...(expiresOn ? { expiresOn } : {}),
+        });
     }
     if (lines.length === 0) {
       setError('Enter the quantity received for at least one item.');
@@ -343,7 +351,8 @@ export function ReceiveModal({
               <p className="hint">
                 Received quantities are added to stock right away. Leave a line
                 at 0 if it hasn't arrived yet — the order stays open until
-                everything is in.
+                everything is in. Add an expiry date for perishable batches so
+                they show up on the FEFO report.
               </p>
               <div className="table-wrap">
                 <table>
@@ -353,6 +362,7 @@ export function ReceiveModal({
                       <th style={{ textAlign: 'right' }}>Ordered</th>
                       <th style={{ textAlign: 'right' }}>Already received</th>
                       <th style={{ textAlign: 'right' }}>Receiving now</th>
+                      <th style={{ textAlign: 'right' }}>Expiry</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -382,6 +392,19 @@ export function ReceiveModal({
                               onChange={(e) =>
                                 setQuantities({
                                   ...quantities,
+                                  [line.id]: e.target.value,
+                                })
+                              }
+                            />
+                          </td>
+                          <td style={{ textAlign: 'right' }}>
+                            <input
+                              type="date"
+                              style={{ width: 140 }}
+                              value={expiries[line.id] ?? ''}
+                              onChange={(e) =>
+                                setExpiries({
+                                  ...expiries,
                                   [line.id]: e.target.value,
                                 })
                               }

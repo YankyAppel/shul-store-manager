@@ -1643,6 +1643,7 @@ export class StoreDatabase {
             reason: 'stock_received',
             notes: line.notes,
             deviceId,
+            expiresOn: line.expiresOn,
           });
         });
         this.addAudit('purchase_order.received', 'purchase_order', order.id, {
