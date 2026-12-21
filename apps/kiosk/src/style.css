@@ -530,6 +530,7 @@ input {
   border: 1px solid rgba(5, 11, 8, 0.14);
   border-radius: 12px;
   font-size: 16px;
+  color: #050b08;
 }
 .reader-setup .secondary {
   align-self: flex-start;

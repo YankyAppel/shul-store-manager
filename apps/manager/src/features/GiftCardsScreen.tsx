@@ -134,7 +134,9 @@ export function GiftCardsScreen() {
                     <strong>{card.code}</strong>
                   </td>
                   <td>{money(card.balanceCents)}</td>
-                  <td>{card.note ?? '—'}</td>
+                  <td style={{ maxWidth: 260, overflowWrap: 'anywhere' }}>
+                    {card.note ?? '—'}
+                  </td>
                   <td>{card.active ? 'Active' : 'Deactivated'}</td>
                   <td className="row-actions">
                     <button
