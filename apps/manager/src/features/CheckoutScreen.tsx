@@ -402,6 +402,98 @@ export function CheckoutScreen({
   const remainderCents =
     (totals?.totalCents ?? 0) - benefitCoversCents - benefitWaivedTaxCents;
 
+  // Feed the customer-facing display a live view of the cart. The context
+  // endpoint is checkout-scoped so staff cashiers can publish too (the full
+  // settings endpoints are owner-only).
+  const [displayContext, setDisplayContext] = useState<{
+    enabled: boolean;
+    storeName: string;
+  } | null>(null);
+  const displayContextRef = useRef<{
+    enabled: boolean;
+    storeName: string;
+  } | null>(null);
+  useEffect(() => {
+    void window.storeApi.customerDisplay.context().then((ctx) => {
+      displayContextRef.current = ctx;
+      setDisplayContext(ctx);
+    });
+  }, []);
+  const customerDisplayEnabled = displayContext?.enabled === true;
+  useEffect(() => {
+    // Leaving checkout mid-cart resets the display to idle.
+    return () => {
+      const ctx = displayContextRef.current;
+      if (!ctx?.enabled) return;
+      void window.storeApi.customerDisplay.update({
+        status: 'idle',
+        storeName: ctx.storeName,
+        lines: [],
+        itemCount: 0,
+        subtotalCents: 0,
+        taxCents: 0,
+        totalCents: 0,
+        tenderedCents: null,
+        changeDueCents: null,
+      });
+    };
+  }, []);
+  useEffect(() => {
+    if (!customerDisplayEnabled || !displayContext) return;
+    const totalCents = totals?.totalCents ?? 0;
+    const view: import('@shul-store/shared').CustomerDisplayView = {
+      status: sale
+        ? 'completed'
+        : cart.length === 0
+          ? 'idle'
+          : payment
+            ? 'paying'
+            : 'open',
+      storeName: displayContext.storeName,
+      lines: cart.map((line) => ({
+        name: line.product.name,
+        quantityLabel:
+          line.product.soldBy === 'weight'
+            ? `${line.quantity.toFixed(3)} ${line.product.unit ?? 'lb'}`
+            : String(line.quantity),
+        lineTotalCents: Math.round(lineUnitCents(line) * line.quantity),
+      })),
+      itemCount: cart.reduce(
+        (sum, line) =>
+          sum + (line.product.soldBy === 'weight' ? 1 : line.quantity),
+        0,
+      ),
+      subtotalCents: totals?.subtotalCents ?? 0,
+      taxCents: totals?.taxCents ?? 0,
+      totalCents,
+      tenderedCents:
+        sale?.payment.method === 'cash'
+          ? (sale.payment.cashReceivedCents ?? null)
+          : payment === 'cash' &&
+              cashReceivedCents !== null &&
+              cashReceivedCents > 0
+            ? cashReceivedCents
+            : null,
+      changeDueCents:
+        sale?.payment.method === 'cash'
+          ? (sale.payment.changeDueCents ?? null)
+          : payment === 'cash' &&
+              cashReceivedCents !== null &&
+              cashReceivedCents > totalCents
+            ? cashReceivedCents - totalCents
+            : null,
+    };
+    void window.storeApi.customerDisplay.update(view);
+  }, [
+    cart,
+    totals,
+    payment,
+    sale,
+    cashReceivedCents,
+    displayContext,
+    customerDisplayEnabled,
+  ]);
+
   // Customer search with race-condition protection
   useEffect(() => {
     const currentReqId = ++searchReqIdRef.current;

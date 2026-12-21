@@ -42,6 +42,20 @@ const api: StoreApi = {
     getVersion: () => ipcRenderer.invoke('app:getVersion'),
     openExternal: (url: string) => ipcRenderer.invoke('app:openExternal', url),
   },
+  customerDisplay: {
+    update: (view) => ipcRenderer.invoke('customerDisplay:update', view),
+    subscribe: (listener) => {
+      const handler = (
+        _event: Electron.IpcRendererEvent,
+        view: import('@shul-store/shared').CustomerDisplayView,
+      ) => listener(view);
+      ipcRenderer.on('customerDisplay:update', handler);
+      return () =>
+        ipcRenderer.removeListener('customerDisplay:update', handler);
+    },
+    listDisplays: () => ipcRenderer.invoke('customerDisplay:listDisplays'),
+    context: () => ipcRenderer.invoke('customerDisplay:context'),
+  },
   updates: {
     check: () => ipcRenderer.invoke('updates:check'),
     install: () => ipcRenderer.invoke('updates:install'),

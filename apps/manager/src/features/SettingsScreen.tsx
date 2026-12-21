@@ -74,6 +74,9 @@ export function SettingsScreen() {
   const [drawerTest, setDrawerTest] = useState<string | null>(null);
   const [eslStatus, setEslStatus] = useState<EslStatus | null>(null);
   const [eslProbe, setEslProbe] = useState<string | null>(null);
+  const [customerDisplays, setCustomerDisplays] = useState<
+    import('@shul-store/shared').CustomerDisplayMonitor[]
+  >([]);
   const [printerError, setPrinterError] = useState('');
   const [appVersion, setAppVersion] = useState('');
   const [logoError, setLogoError] = useState('');
@@ -119,6 +122,10 @@ export function SettingsScreen() {
       .listPrinters()
       .then(setPrinters)
       .catch((error) => setPrinterError(messageFrom(error)));
+    void window.storeApi.customerDisplay
+      .listDisplays()
+      .then(setCustomerDisplays)
+      .catch(() => undefined);
     return () => {
       unsubscribe();
       unsubscribeScale();
@@ -171,6 +178,8 @@ export function SettingsScreen() {
           weighBarcodeMode: deviceSettings!.weighBarcodeMode,
           cashDrawerMode: deviceSettings!.cashDrawerMode,
           cashDrawerPort: deviceSettings!.cashDrawerPort,
+          customerDisplayEnabled: deviceSettings!.customerDisplayEnabled,
+          customerDisplayId: deviceSettings!.customerDisplayId,
           eslMode: deviceSettings!.eslMode,
           eslBaseUrl: deviceSettings!.eslBaseUrl,
         }),
@@ -1042,6 +1051,66 @@ export function SettingsScreen() {
                   )}
                 </p>
               )}
+
+              <h3 style={{ margin: '28px 0 4px 0' }}>Customer display</h3>
+              <p
+                style={{
+                  margin: '0 0 10px',
+                  color: '#5f6d65',
+                  fontSize: '13px',
+                }}
+              >
+                Show the cart, total, and change due on a second monitor facing
+                the customer while you ring up a sale.
+              </p>
+              <div className="form-grid">
+                <label>
+                  Customer display
+                  <select
+                    value={deviceSettings.customerDisplayEnabled ? 'on' : 'off'}
+                    onChange={(e) =>
+                      setDeviceSettings({
+                        ...deviceSettings,
+                        customerDisplayEnabled: e.target.value === 'on',
+                      })
+                    }
+                  >
+                    <option value="off">Disabled</option>
+                    <option value="on">Enabled</option>
+                  </select>
+                </label>
+                {deviceSettings.customerDisplayEnabled &&
+                  customerDisplays.length > 0 && (
+                    <label>
+                      Show on
+                      <select
+                        value={deviceSettings.customerDisplayId ?? ''}
+                        onChange={(e) =>
+                          setDeviceSettings({
+                            ...deviceSettings,
+                            customerDisplayId: e.target.value || null,
+                          })
+                        }
+                      >
+                        <option value="">Automatic (second monitor)</option>
+                        {customerDisplays.map((display) => (
+                          <option key={display.id} value={display.id}>
+                            {display.label}
+                            {display.primary ? ' (this screen)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+              </div>
+              {deviceSettings.customerDisplayEnabled &&
+                customerDisplays.length < 2 && (
+                  <p style={{ fontSize: '13px', color: '#a33d2a' }}>
+                    Only one monitor is connected — the display opens as a
+                    window you can move to a second screen when one is plugged
+                    in.
+                  </p>
+                )}
 
               <h3 style={{ margin: '28px 0 4px 0' }}>Ink price tags</h3>
               <p

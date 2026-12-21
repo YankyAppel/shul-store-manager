@@ -219,6 +219,11 @@ export const deviceSettingsSchema = z.object({
    * serial-attached drawer on cashDrawerPort. */
   cashDrawerMode: z.enum(['none', 'receipt_printer', 'serial']).default('none'),
   cashDrawerPort: z.string().trim().max(200).nullable().default(null),
+  /** Second monitor showing the live cart to the customer. `customerDisplayId`
+   *  picks a specific monitor ('display 1' ids come from Electron); null =
+   *  first non-primary display, or the primary one when only one exists. */
+  customerDisplayEnabled: z.boolean().default(false),
+  customerDisplayId: z.string().trim().max(100).nullable().default(null),
   idleLockMinutes: z.number().int().min(0).max(1440).default(5),
   staffModeEnabled: z.boolean().default(false),
   explainDismissals: z
@@ -227,6 +232,39 @@ export const deviceSettingsSchema = z.object({
     .default([]),
 });
 export type DeviceSettings = z.infer<typeof deviceSettingsSchema>;
+
+/**
+ * View model pushed from the checkout screen to the customer-facing display.
+ * `idle` = nothing being rung up; `open` = cart in progress; `paying` = a
+ * tender was chosen and the total is due; `completed` = sale finished (show
+ * change due if any, then a thank-you).
+ */
+export const customerDisplayLineSchema = z.object({
+  name: z.string().max(200),
+  /** Pre-formatted quantity, e.g. '2' or '1.35 lb'. */
+  quantityLabel: z.string().max(50),
+  lineTotalCents: z.number().int(),
+});
+export const customerDisplayViewSchema = z.object({
+  status: z.enum(['idle', 'open', 'paying', 'completed']),
+  storeName: z.string().max(200).default(''),
+  lines: z.array(customerDisplayLineSchema).max(200),
+  itemCount: z.number().int().min(0),
+  subtotalCents: z.number().int(),
+  taxCents: z.number().int(),
+  totalCents: z.number().int(),
+  tenderedCents: z.number().int().nullable().default(null),
+  changeDueCents: z.number().int().nullable().default(null),
+});
+export type CustomerDisplayLine = z.infer<typeof customerDisplayLineSchema>;
+export type CustomerDisplayView = z.infer<typeof customerDisplayViewSchema>;
+
+/** A monitor Electron reports, for the settings display picker. */
+export interface CustomerDisplayMonitor {
+  id: string;
+  label: string;
+  primary: boolean;
+}
 
 export const processorConfigInputSchema = z
   .string()

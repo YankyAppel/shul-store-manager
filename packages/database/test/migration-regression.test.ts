@@ -139,6 +139,8 @@ describe('migration upgrades and regressions', () => {
           cashDrawerMode: 'none',
           cashDrawerPort: null,
           eslBaseUrl: null,
+          customerDisplayEnabled: false,
+          customerDisplayId: null,
         });
         expect(upgraded.getCardProcessorConfigJson()).toBe(
           '{"apiKey":"legacy"}',

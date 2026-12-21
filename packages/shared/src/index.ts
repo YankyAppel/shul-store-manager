@@ -352,6 +352,19 @@ export interface StoreApi {
     /** Opens an https or mailto link in the system browser/mail client. */
     openExternal(url: string): Promise<void>;
   };
+  /** Customer-facing second-monitor display fed by the checkout screen. */
+  customerDisplay: {
+    /** Checkout sends the latest cart view; ignored when no display is open. */
+    update(view: import('./checkout.js').CustomerDisplayView): Promise<void>;
+    /** The display window listens for views here. */
+    subscribe(
+      listener: (view: import('./checkout.js').CustomerDisplayView) => void,
+    ): () => void;
+    listDisplays(): Promise<import('./checkout.js').CustomerDisplayMonitor[]>;
+    /** Whether the display is enabled and the store name it shows — readable
+     *  by staff cashiers, unlike the full settings endpoints. */
+    context(): Promise<{ enabled: boolean; storeName: string }>;
+  };
   updates: {
     check(): Promise<UpdateCheckResult>;
     /** Restarts the app and runs the downloaded installer (non-silent). */

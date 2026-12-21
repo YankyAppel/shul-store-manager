@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: http://localhost:*;"
+    />
+    <title>Customer Display</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+      }
+      body {
+        background: #101418;
+        color: #f2f4f6;
+        font-family:
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+      }
+      header {
+        padding: 24px 32px;
+        text-align: center;
+        font-size: 28px;
+        font-weight: 600;
+        color: #9fb4c8;
+        border-bottom: 1px solid #262e38;
+      }
+      #lines {
+        flex: 1;
+        overflow-y: auto;
+        padding: 16px 32px;
+      }
+      .line {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        padding: 10px 0;
+        font-size: 26px;
+        border-bottom: 1px solid #1c222b;
+        gap: 24px;
+      }
+      .line .qty {
+        color: #9fb4c8;
+        margin-right: 12px;
+        font-size: 22px;
+      }
+      .line .name {
+        flex: 1;
+        overflow-wrap: anywhere;
+      }
+      .empty {
+        display: flex;
+        flex: 1;
+        align-items: center;
+        justify-content: center;
+        font-size: 34px;
+        color: #6b7a89;
+        text-align: center;
+        padding: 0 40px;
+      }
+      #totals {
+        padding: 20px 32px 28px;
+        border-top: 1px solid #262e38;
+        background: #141a21;
+      }
+      .row {
+        display: flex;
+        justify-content: space-between;
+        font-size: 24px;
+        color: #b9c6d2;
+        padding: 4px 0;
+      }
+      .row.total {
+        font-size: 44px;
+        font-weight: 700;
+        color: #fff;
+        margin-top: 8px;
+      }
+      .row.pay {
+        font-size: 30px;
+        color: #7fd4a3;
+        font-weight: 600;
+        margin-top: 6px;
+      }
+      #banner {
+        text-align: center;
+        font-size: 26px;
+        color: #7fd4a3;
+        padding: 8px 0 0;
+      }
+    </style>
+  </head>
+  <body>
+    <header id="store-name">Welcome</header>
+    <div id="lines"></div>
+    <div id="banner"></div>
+    <div id="totals"></div>
+    <script type="module" src="/src/customer-display.ts"></script>
+  </body>
+</html>

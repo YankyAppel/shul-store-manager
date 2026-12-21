@@ -107,6 +107,8 @@ describe('restore validation', () => {
       cashDrawerMode: 'none',
       cashDrawerPort: null,
       eslBaseUrl: null,
+      customerDisplayEnabled: false,
+      customerDisplayId: null,
     });
     expect(db.getCardProcessorConfigStatus().configured).toBe(false);
     disposeDb(db, file);

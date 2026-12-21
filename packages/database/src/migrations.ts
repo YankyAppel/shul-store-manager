@@ -1727,6 +1727,15 @@ export const migrations: Migration[] = [
       UPDATE sync_settings SET backfill_completed = 0 WHERE singleton_id = 1;
     `,
   },
+  {
+    version: 40,
+    name: 'customer_display_settings',
+    sql: `
+      -- Second-monitor customer-facing display fed by the checkout screen.
+      ALTER TABLE device_settings ADD COLUMN customer_display_enabled INTEGER NOT NULL DEFAULT 0 CHECK (customer_display_enabled IN (0, 1));
+      ALTER TABLE device_settings ADD COLUMN customer_display_id TEXT;
+    `,
+  },
 ];
 export function runMigrations(db: SqliteDatabase): void {
   db.pragma('foreign_keys = ON');
