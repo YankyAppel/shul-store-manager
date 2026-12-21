@@ -1098,6 +1098,10 @@ async function finishCharge(
 ): Promise<void> {
   if (isTerminalKioskChargeStatus(outcome.status)) {
     state.inFlightCharge = null;
+    // Drop the cached gift-card completion key so the next purchase — even
+    // with the same card and items — gets a fresh key and records a new
+    // sale instead of replaying this one.
+    pendingGiftCard = null;
     await persist();
     publish();
     if (outcome.status === 'approved') void refreshCatalog();

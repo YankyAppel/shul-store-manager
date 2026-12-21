@@ -1627,6 +1627,96 @@ export const migrations: Migration[] = [
       ALTER TABLE payments_new RENAME TO payments;
     `,
   },
+  {
+    version: 38,
+    name: 'gift_cards_allow_overdraft',
+    // Drop the nonnegative CHECK on balance_cents: the ledger of movements is
+    // authoritative, and replay must tolerate redemptions arriving before
+    // their load or concurrent debits overdrawing a card. Sufficient funds
+    // are still enforced at sale time by the guarded debit UPDATE.
+    sql: `
+      -- Renaming the parent first retargets the FKs of its children
+      -- (gift_card_movements and payments) to gift_cards_old, so the fresh
+      -- tables can be built and the olds dropped child-first without
+      -- tripping RESTRICT constraints.
+      ALTER TABLE gift_cards RENAME TO gift_cards_old;
+      ALTER TABLE gift_card_movements RENAME TO gift_card_movements_old;
+      ALTER TABLE payments RENAME TO payments_old;
+      -- Index names moved with their tables; free them before recreating.
+      DROP INDEX gift_cards_code_idx;
+      DROP INDEX gift_card_movements_card_idx;
+      DROP INDEX gift_card_movements_sale_idx;
+      -- Triggers moved with the renamed table; free their names too.
+      DROP TRIGGER gift_card_movements_no_update;
+      DROP TRIGGER gift_card_movements_no_delete;
+
+      CREATE TABLE gift_cards (
+        id TEXT PRIMARY KEY,
+        code TEXT NOT NULL UNIQUE,
+        balance_cents INTEGER NOT NULL DEFAULT 0,
+        active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+        note TEXT,
+        customer_id TEXT REFERENCES customers(id) ON DELETE RESTRICT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      INSERT INTO gift_cards
+        (id, code, balance_cents, active, note, customer_id, created_at, updated_at)
+      SELECT id, code, balance_cents, active, note, customer_id, created_at, updated_at
+      FROM gift_cards_old;
+      CREATE INDEX gift_cards_code_idx ON gift_cards(code);
+
+      CREATE TABLE gift_card_movements (
+        id TEXT PRIMARY KEY,
+        operation_id TEXT NOT NULL UNIQUE,
+        gift_card_id TEXT NOT NULL REFERENCES gift_cards(id) ON DELETE RESTRICT,
+        kind TEXT NOT NULL CHECK (kind IN ('load','redemption','adjustment')),
+        amount_cents INTEGER NOT NULL CHECK (amount_cents <> 0),
+        sale_id TEXT REFERENCES sales(id) ON DELETE RESTRICT,
+        notes TEXT,
+        created_at TEXT NOT NULL
+      );
+      INSERT INTO gift_card_movements
+        (id, operation_id, gift_card_id, kind, amount_cents, sale_id, notes, created_at)
+      SELECT id, operation_id, gift_card_id, kind, amount_cents, sale_id, notes, created_at
+      FROM gift_card_movements_old;
+      CREATE INDEX gift_card_movements_card_idx ON gift_card_movements(gift_card_id, created_at);
+      CREATE INDEX gift_card_movements_sale_idx ON gift_card_movements(sale_id);
+      CREATE TRIGGER gift_card_movements_no_update
+      BEFORE UPDATE ON gift_card_movements BEGIN
+        SELECT RAISE(ABORT, 'Gift card movements are append-only');
+      END;
+      CREATE TRIGGER gift_card_movements_no_delete
+      BEFORE DELETE ON gift_card_movements BEGIN
+        SELECT RAISE(ABORT, 'Gift card movements are append-only');
+      END;
+
+      -- payments is rebuilt solely so its gift_card_id reference points at
+      -- the new parent table.
+      CREATE TABLE payments (
+        id TEXT PRIMARY KEY, sale_id TEXT NOT NULL UNIQUE REFERENCES sales(id) ON DELETE RESTRICT,
+        method TEXT NOT NULL CHECK (method IN ('cash','external_terminal','gift_card')),
+        amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
+        cash_received_cents INTEGER, change_due_cents INTEGER,
+        terminal_reference TEXT, external_approved INTEGER CHECK (external_approved IN (0,1)),
+        gift_card_id TEXT REFERENCES gift_cards(id) ON DELETE RESTRICT,
+        created_at TEXT NOT NULL,
+        CHECK ((method='cash' AND cash_received_cents >= amount_cents AND change_due_cents = cash_received_cents - amount_cents AND terminal_reference IS NULL AND external_approved IS NULL AND gift_card_id IS NULL)
+          OR (method='external_terminal' AND cash_received_cents IS NULL AND change_due_cents IS NULL AND external_approved=1 AND gift_card_id IS NULL)
+          OR (method='gift_card' AND cash_received_cents IS NULL AND change_due_cents IS NULL AND terminal_reference IS NULL AND external_approved IS NULL AND gift_card_id IS NOT NULL))
+      );
+      INSERT INTO payments
+        (id, sale_id, method, amount_cents, cash_received_cents, change_due_cents,
+         terminal_reference, external_approved, gift_card_id, created_at)
+      SELECT id, sale_id, method, amount_cents, cash_received_cents, change_due_cents,
+        terminal_reference, external_approved, gift_card_id, created_at
+      FROM payments_old;
+
+      DROP TABLE payments_old;
+      DROP TABLE gift_card_movements_old;
+      DROP TABLE gift_cards_old;
+    `,
+  },
 ];
 export function runMigrations(db: SqliteDatabase): void {
   db.pragma('foreign_keys = ON');
