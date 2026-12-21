@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { dateOnly } from '@shul-store/shared';
 import type {
   BuyingListLine,
   PurchaseOrder,
@@ -302,7 +303,7 @@ export function ReceiveModal({
         return;
       }
       const expiresOn = expiries[line.id]?.trim() || undefined;
-      if (expiresOn && !/^\d{4}-\d{2}-\d{2}$/.test(expiresOn)) {
+      if (value > 0 && expiresOn && !dateOnly.safeParse(expiresOn).success) {
         setError(
           `Expiry for ${line.productName} must be a full date (YYYY-MM-DD).`,
         );
