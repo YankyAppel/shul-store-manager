@@ -1395,6 +1395,26 @@ export class StoreDatabase {
             id,
           );
         if (result.changes === 0) throw new Error('Product not found');
+        // Stock is stored in the sold-by unit (milli-units for weight), so a
+        // sold-by change must rescale the running stock to keep its value.
+        if (previous.soldBy !== value.soldBy && previous.stockQuantity !== 0) {
+          let correction: number;
+          if (value.soldBy === 'weight') {
+            correction = previous.stockQuantity * 1000 - previous.stockQuantity;
+          } else {
+            if (previous.stockQuantity % 1000 !== 0)
+              throw new Error(
+                `${previous.name} has a fractional stock (${previous.stockQuantity / 1000}) - clear it before changing the sold-by back to units.`,
+              );
+            correction = previous.stockQuantity / 1000 - previous.stockQuantity;
+          }
+          this.insertInventoryMovement({
+            productId: id,
+            quantityChange: correction,
+            reason: 'stock_count_correction',
+            notes: `sold-by changed ${previous.soldBy} -> ${value.soldBy}: stock rescaled`,
+          });
+        }
         if (barcodeSetChanged) {
           this.connection
             .prepare('DELETE FROM product_barcodes WHERE product_id = ?')
@@ -1598,9 +1618,14 @@ export class StoreDatabase {
     try {
       return this.connection.transaction(() => {
         const order = this.purchaseOrders.receive(id, input, (line) => {
+          // Weighted products track stock in milli-units (qty * 1000).
+          const product = this.getProduct(line.productId);
           this.insertInventoryMovement({
             productId: line.productId,
-            quantityChange: line.quantity,
+            quantityChange:
+              product.soldBy === 'weight'
+                ? line.quantity * 1000
+                : line.quantity,
             reason: 'stock_received',
             notes: line.notes,
             deviceId,
@@ -2135,6 +2160,7 @@ export class StoreDatabase {
     processorTransactionId?: string | null,
     cardBrand?: string | null,
     cardLast4?: string | null,
+    authorizedAmountCents?: number | null,
   ): void {
     const timestamp = now();
     this.connection.transaction(() => {
@@ -2153,6 +2179,7 @@ export class StoreDatabase {
             processor_transaction_id = COALESCE(?, processor_transaction_id),
             card_brand = COALESCE(?, card_brand),
             card_last4 = COALESCE(?, card_last4),
+            authorized_amount_cents = COALESCE(?, authorized_amount_cents),
             updated_at = ?
            WHERE charge_reference = ?`,
         )
@@ -2161,6 +2188,7 @@ export class StoreDatabase {
           processorTransactionId ?? null,
           cardBrand ?? null,
           cardLast4 ?? null,
+          authorizedAmountCents ?? null,
           timestamp,
           chargeReference,
         );
@@ -4728,7 +4756,27 @@ export class StoreDatabase {
           }
         }
 
-        applyOne(this.connection, event, counts());
+        // One malformed or colliding event must not wedge the whole pull:
+        // roll back just that event, log it, and keep going.
+        this.connection.exec('SAVEPOINT pulled_event');
+        try {
+          applyOne(this.connection, event, counts());
+          this.connection.exec('RELEASE pulled_event');
+        } catch (error) {
+          this.connection.exec(
+            'ROLLBACK TO pulled_event; RELEASE pulled_event',
+          );
+          this.recordSyncConflict(
+            event,
+            JSON.stringify({
+              error: String((error as Error)?.message ?? error),
+              payload: event.payload,
+            }),
+            event.createdAt,
+            event.createdAt,
+            'remote',
+          );
+        }
         this.connection
           .prepare(
             'INSERT INTO sync_applied_events (event_id, cloud_id, applied_at) VALUES (?, ?, ?)',
@@ -5408,14 +5456,42 @@ export class StoreDatabase {
   ensureProductPlu(productId: string): number {
     const product = this.getProduct(productId);
     if (product.plu !== null) return product.plu;
-    const row = this.connection
-      .prepare('SELECT MAX(plu) AS m FROM products')
-      .get() as Row;
-    const next = Number(row.m ?? 0) + 1;
+    // Devices on a shared store each get a 100-code band keyed by the claimed
+    // receipt prefix, so two registers can assign PLUs without colliding.
+    const prefix = this.getSyncConfigRecord().deviceReceiptPrefix ?? 0;
+    const bandBase = prefix > 0 && prefix <= 999 ? prefix * 100 : 0;
+    let next = 0;
+    if (bandBase > 0) {
+      const taken = new Set(
+        (
+          this.connection
+            .prepare('SELECT plu FROM products WHERE plu >= ? AND plu < ?')
+            .all(bandBase, bandBase + 100) as Row[]
+        ).map((r) => Number(r.plu)),
+      );
+      for (let candidate = bandBase; candidate < bandBase + 100; candidate++) {
+        if (!taken.has(candidate)) {
+          next = candidate;
+          break;
+        }
+      }
+    }
+    if (next === 0) {
+      const row = this.connection
+        .prepare('SELECT MAX(plu) AS m FROM products')
+        .get() as Row;
+      next = Number(row.m ?? 0) + 1;
+      if (bandBase > 0 && next >= bandBase && next < bandBase + 100)
+        next = bandBase + 100;
+    }
     if (next > 99_999) throw new Error('No free PLU codes left');
-    this.connection
-      .prepare('UPDATE products SET plu = ?, updated_at = ? WHERE id = ?')
+    const updated = this.connection
+      .prepare(
+        'UPDATE products SET plu = ?, updated_at = ? WHERE id = ? AND plu IS NULL',
+      )
       .run(next, now(), productId);
+    if (Number(updated.changes) === 0)
+      return Number(this.getProduct(productId).plu);
     this.enqueueEntity('product', productId);
     return next;
   }
@@ -5565,7 +5641,7 @@ export class StoreDatabase {
    * sync via the existing inventory_movement entity). */
   applyStockCount(id: string): StockCount {
     const { count, lines } = this.getStockCount(id);
-    if (count.status !== 'applied')
+    if (count.status !== 'applied' || count.completedAt)
       throw new Error('Finish the count before applying corrections');
     this.connection.transaction(() => {
       for (const line of lines) {
@@ -5579,9 +5655,13 @@ export class StoreDatabase {
           notes: `Stock count ${count.startedAt.slice(0, 10)}: expected ${expected}, counted ${line.countedUnits}`,
         });
       }
-      this.connection
-        .prepare('UPDATE stock_counts SET completed_at = ? WHERE id = ?')
+      const applied = this.connection
+        .prepare(
+          "UPDATE stock_counts SET completed_at = ? WHERE id = ? AND status = 'applied' AND completed_at IS NULL",
+        )
         .run(now(), id);
+      if (Number(applied.changes) === 0)
+        throw new Error('This stock count was already applied.');
     })();
     return this.getStockCountRow(id)!;
   }
@@ -5928,6 +6008,10 @@ export class StoreDatabase {
         : null,
       cardBrand: tx.card_brand ? String(tx.card_brand) : null,
       cardLast4: tx.card_last4 ? String(tx.card_last4) : null,
+      authorizedAmountCents:
+        tx.authorized_amount_cents != null
+          ? Number(tx.authorized_amount_cents)
+          : null,
       saleId: tx.sale_id != null ? String(tx.sale_id) : null,
       cartSnapshotJson: tx.cart_snapshot_json
         ? String(tx.cart_snapshot_json)

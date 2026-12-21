@@ -2,6 +2,8 @@ const attentionReasonLabels: Record<string, string> = {
   'invalid-snapshot': 'The saved cart details are no longer valid.',
   'snapshot-hash-mismatch': 'The saved cart details were changed unexpectedly.',
   'amount-mismatch': 'The processor amount does not match the saved cart.',
+  'authorized-amount-mismatch':
+    'The terminal charged a different amount than the sale total (e.g. a tip was added).',
   'processor-changed': 'The configured card processor changed.',
   'processor-config-changed':
     'The card processor configuration changed before this charge was settled.',

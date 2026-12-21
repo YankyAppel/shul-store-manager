@@ -64,6 +64,7 @@ export const attentionReasons = [
   'invalid-snapshot',
   'snapshot-hash-mismatch',
   'amount-mismatch',
+  'authorized-amount-mismatch',
   'processor-changed',
   'processor-config-changed',
   'frozen-config-unavailable',
@@ -184,6 +185,7 @@ interface TransactionRow {
   processor_transaction_id: string | null;
   card_brand: string | null;
   card_last4: string | null;
+  authorized_amount_cents: number | null;
   sale_id: string | null;
   cart_snapshot_json: string | null;
   idempotency_key: string | null;
@@ -652,6 +654,7 @@ export class PaymentService {
       result.processorTransactionId,
       result.cardBrand,
       result.cardLast4,
+      result.authorizedAmountCents,
     );
 
     if (result.status !== 'approved') {
@@ -734,7 +737,17 @@ export class PaymentService {
       return this.attention(
         tx,
         'amount-mismatch',
-        `Authorized amount ${tx.amount_cents} does not match snapshot total ${snapshot.totals.totalCents}`,
+        `Requested amount ${tx.amount_cents} does not match snapshot total ${snapshot.totals.totalCents}`,
+      );
+    // The processor may have authorized more than requested (e.g. a tip
+    // collected at the terminal). Don't silently finalize a sale for less
+    // than the customer was charged.
+    const authorized = tx.authorized_amount_cents;
+    if (authorized != null && Number(authorized) !== snapshot.totals.totalCents)
+      return this.attention(
+        tx,
+        'authorized-amount-mismatch',
+        `Processor authorized ${authorized} cents but the sale total is ${snapshot.totals.totalCents}`,
       );
 
     // Promote an operator retry back to approved before the sale is linked, so the
@@ -899,6 +912,7 @@ export class PaymentService {
       result.processorTransactionId,
       result.cardBrand,
       result.cardLast4,
+      result.authorizedAmountCents,
     );
 
     if (next === 'approved') {

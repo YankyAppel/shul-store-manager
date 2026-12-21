@@ -330,6 +330,7 @@ export const paymentTransactionPayloadSchema = z.object({
   processorTransactionId: z.string().nullable(),
   cardBrand: z.string().nullable(),
   cardLast4: z.string().nullable(),
+  authorizedAmountCents: z.number().int().nonnegative().nullable().optional(),
   saleId: uuidString.nullable(),
   cartSnapshotJson: z
     .string()

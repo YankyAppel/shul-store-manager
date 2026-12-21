@@ -8,6 +8,9 @@ export interface ChargeResult {
   processorTransactionId?: string;
   cardBrand?: string;
   cardLast4?: string;
+  /** Amount the processor actually authorized (may exceed the request when a
+   *  tip was added at the terminal). */
+  authorizedAmountCents?: number;
   errorMessage?: string;
   declineReason?: string;
 }
@@ -796,6 +799,17 @@ function usaepayCardLast4(value: Record<string, unknown>): string | undefined {
   return digits.length >= 4 ? digits.slice(-4) : undefined;
 }
 
+function usaepayAmountCents(
+  value: Record<string, unknown>,
+): number | undefined {
+  const detail = usaepayObject(value.amount_detail);
+  for (const field of [detail?.total, value.amount]) {
+    const num = typeof field === 'number' ? field : Number(field);
+    if (Number.isFinite(num) && num >= 0) return Math.round(num * 100);
+  }
+  return undefined;
+}
+
 function usaepayStatus(value: Record<string, unknown>): string {
   const status = value.status;
   return typeof status === 'string' ? status.trim().toLowerCase() : '';
@@ -878,11 +892,15 @@ async function pollUsaepayRequest(
         );
       const brand = usaepayCardBrand(transaction);
       const last4 = usaepayCardLast4(transaction);
+      const authorizedAmountCents = usaepayAmountCents(transaction);
       return {
         status: 'approved',
         processorTransactionId,
         ...(brand ? { cardBrand: brand } : {}),
         ...(last4 ? { cardLast4: last4 } : {}),
+        ...(authorizedAmountCents !== undefined
+          ? { authorizedAmountCents }
+          : {}),
       };
     }
     if (code === 'D')

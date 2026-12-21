@@ -635,6 +635,23 @@ function applyRefund(connection: SqliteDatabase, payload: RefundPayload): void {
     applyInventoryMovement(connection, movement);
   }
   if (payload.ledgerEntry) applyLedgerEntry(connection, payload.ledgerEntry);
+  // Mirror the local recordRefund post-step: a fully refunded sale is marked
+  // 'refunded', otherwise receiving devices keep it 'completed' forever.
+  const remaining = connection
+    .prepare(
+      `SELECT COUNT(*) AS count
+       FROM sale_items si
+       WHERE si.sale_id = ?
+         AND si.quantity > COALESCE(
+           (SELECT SUM(ri.quantity) FROM refund_items ri WHERE ri.sale_item_id = si.id),
+           0
+         )`,
+    )
+    .get(payload.saleId) as { count: number };
+  if (Number(remaining.count) === 0)
+    connection
+      .prepare("UPDATE sales SET status = 'refunded' WHERE id = ?")
+      .run(payload.saleId);
 }
 
 function applyPaymentTransaction(
@@ -652,16 +669,17 @@ function applyPaymentTransaction(
     .prepare(
       `INSERT INTO payment_transactions (
         id, charge_reference, processor_id, amount_cents, status,
-        processor_transaction_id, card_brand, card_last4,
+        processor_transaction_id, card_brand, card_last4, authorized_amount_cents,
         sale_id, cart_snapshot_json, idempotency_key,
         kiosk_id, snapshot_hash, processor_config_hash, origin_channel, attention_reason,
         resolved_at, resolved_by_note, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         status = excluded.status,
         processor_transaction_id = excluded.processor_transaction_id,
         card_brand = excluded.card_brand,
         card_last4 = excluded.card_last4,
+        authorized_amount_cents = COALESCE(excluded.authorized_amount_cents, payment_transactions.authorized_amount_cents),
         sale_id = excluded.sale_id,
         cart_snapshot_json = COALESCE(excluded.cart_snapshot_json, payment_transactions.cart_snapshot_json),
         resolved_at = excluded.resolved_at,
@@ -677,6 +695,7 @@ function applyPaymentTransaction(
       payload.processorTransactionId,
       payload.cardBrand,
       payload.cardLast4,
+      payload.authorizedAmountCents ?? null,
       payload.saleId ? String(payload.saleId) : null,
       payload.cartSnapshotJson ? String(payload.cartSnapshotJson) : null,
       payload.idempotencyKey ? String(payload.idempotencyKey) : null,
