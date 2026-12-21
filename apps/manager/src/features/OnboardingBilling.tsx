@@ -123,7 +123,7 @@ export function OnboardingBilling() {
                     'mailto:sales@sumasystems.com?subject=SUMA%20Enterprise%20plan',
                   )
                   .catch(() =>
-                    setError(
+                    setMessage(
                       'Could not open your mail app — email sales@sumasystems.com for a quote.',
                     ),
                   );
