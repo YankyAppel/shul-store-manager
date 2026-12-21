@@ -1,6 +1,7 @@
 import type { StoreDatabase } from '@shul-store/database';
 import type { OutboxEvent } from '@shul-store/database';
 import type { CloudEvent } from '@shul-store/shared';
+import { syncEntityTypeSchema } from '@shul-store/shared';
 import type { PushAck, SyncTransport } from './transport.js';
 import { parseRestoreEvent } from './restore.js';
 
@@ -27,6 +28,8 @@ export interface PushCycleResult {
 
 export const DEFAULT_BATCH_SIZE = 200;
 export const DEFAULT_INTERVAL_MS = 5 * 60 * 1000;
+/** Approximate serialized ceiling for one push request (4 MiB). */
+const MAX_PUSH_BYTES = 4 * 1024 * 1024;
 
 /**
  * Compute the delay before the next cycle after `consecutiveFailures` failures,
@@ -124,7 +127,21 @@ export class SyncEngine {
           skipped: false,
         };
       }
-      const batch = this.db.pendingSyncEvents(this.batchSize);
+      // Cap each push by serialized size, not just event count: image events
+      // carry base64 bytes, so a count-only batch of photos can exceed the
+      // transport's request limit and wedge every later event behind it.
+      // The first event always goes — a single over-large event can't be
+      // split, so it is tried alone rather than deadlocked.
+      const outbox = this.db.pendingSyncEvents(this.batchSize);
+      const batch: OutboxEvent[] = [];
+      let batchBytes = 0;
+      for (const event of outbox) {
+        const eventBytes = JSON.stringify(event.payload).length + 512;
+        if (batch.length > 0 && batchBytes + eventBytes > MAX_PUSH_BYTES)
+          break;
+        batch.push(event);
+        batchBytes += eventBytes;
+      }
       if (batch.length === 0) {
         this.consecutiveFailures = 0;
         const pullResult = await this.pullCycleInternal(
@@ -219,11 +236,21 @@ export class SyncEngine {
           console.warn('Cloud sync skipped an event with invalid server id.');
           continue;
         }
-        maximumCloudId = Math.max(maximumCloudId, cloudId);
         if (event.storeId !== storeId) {
+          maximumCloudId = Math.max(maximumCloudId, cloudId);
           console.warn('Cloud sync skipped an event for another store.');
           continue;
         }
+        // An entity type this build predates (e.g. 'image' on an old kiosk)
+        // pauses the cursor instead of being skipped past it — after an app
+        // update the same events pull again and apply.
+        if (!syncEntityTypeSchema.safeParse(event.entityType).success) {
+          console.warn(
+            'Cloud sync paused before an event type this build does not know; update the app to apply it.',
+          );
+          break;
+        }
+        maximumCloudId = Math.max(maximumCloudId, cloudId);
         try {
           const parsed = parseRestoreEvent(event);
           validated.push({ ...parsed, cloudId });

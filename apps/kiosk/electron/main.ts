@@ -956,6 +956,9 @@ async function finishCloudSignIn(
   token = null;
   connection = 'online';
   cloudEngine?.stop();
+  // Pick up any backfill the schema reset (e.g. image sync) — no-op once
+  // complete; a fresh cloud restore marks the flag so nothing is re-pushed.
+  localDatabase.backfillOutbox();
   cloudEngine = new SyncEngine(localDatabase, cloudTransport);
   cloudEngine.start();
   await persist();
@@ -2037,6 +2040,8 @@ app.whenReady().then(async () => {
       apiKeySecret: state.cloudSupabaseAnonKey,
       apiKeyEncrypted: false,
     });
+    // Same backfill pickup as the sign-in path above (flag-guarded no-op).
+    localDatabase.backfillOutbox();
     cloudEngine = new SyncEngine(localDatabase, cloudTransport);
     cloudEngine.start();
     state.catalog = localCatalog();

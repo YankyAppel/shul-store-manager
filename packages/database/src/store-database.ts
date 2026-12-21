@@ -5190,11 +5190,15 @@ export class StoreDatabase {
    * financial integrity. Throws and rolls back on any failure.
    */
   replayValidatedEvents(events: ValidatedRestoreEvent[]): RestoreOutcome {
-    return this.connection.transaction(() =>
-      restoreFromEvents(this.connection, events, {
+    return this.connection.transaction(() => {
+      const outcome = restoreFromEvents(this.connection, events, {
         imageSink: (payload) => this.storeSyncedImageFile(payload),
-      }),
-    )();
+      });
+      // Restored data came from the cloud — pushing it back would duplicate
+      // every row, so a restored device needs no backfill.
+      this.markBackfillCompleted();
+      return outcome;
+    })();
   }
 
   // --- PRIVATE HELPERS ---
