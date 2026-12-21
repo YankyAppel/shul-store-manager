@@ -162,18 +162,29 @@ export class AccountSupabaseTransport implements SyncTransport {
     return rows.map(toCloudEvent);
   }
 
-  async claimDevicePrefix(
+  /** The cloud receipt prefix this device is registered with, or null when it
+   *  is not registered yet. */
+  async lookupDevicePrefix(
     storeId: string,
     deviceId: string,
-    deviceType: 'manager' | 'kiosk' = 'manager',
-  ): Promise<number> {
+  ): Promise<number | null> {
     const existing = await this.fetchRows<Array<{ prefix: number }>>(
       `${this.baseUrl}/store_devices?store_id=eq.${encodeURIComponent(storeId)}` +
         `&device_id=eq.${encodeURIComponent(deviceId)}&select=prefix&limit=1`,
       'Checking the cloud device registration',
     );
-    if (existing.length > 0)
-      return Number((existing[0] as { prefix: number }).prefix);
+    return existing.length > 0
+      ? Number((existing[0] as { prefix: number }).prefix)
+      : null;
+  }
+
+  async claimDevicePrefix(
+    storeId: string,
+    deviceId: string,
+    deviceType: 'manager' | 'kiosk' = 'manager',
+  ): Promise<number> {
+    const existing = await this.lookupDevicePrefix(storeId, deviceId);
+    if (existing !== null) return existing;
     for (let attempt = 0; attempt < 10; attempt += 1) {
       const rows = await this.fetchRows<Array<{ prefix: number }>>(
         `${this.baseUrl}/store_devices?store_id=eq.${encodeURIComponent(storeId)}&select=prefix`,

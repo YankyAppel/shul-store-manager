@@ -881,25 +881,30 @@ async function finishCloudSignIn(
   });
   // Register the device before restoring: if the store's plan rejects the
   // kiosk the local database stays empty, so setup can retry after upgrade.
+  const wasRegistered =
+    (await cloudTransport.lookupDevicePrefix(storeId, deviceId)) !== null;
   const prefix = await cloudTransport.claimDevicePrefix(
     storeId,
     deviceId,
     'kiosk',
   );
+  const releaseNewRegistration = async () => {
+    // Free the plan slot a failed setup consumed — but never delete a
+    // registration that predates this sign-in attempt.
+    if (wasRegistered) return;
+    await cloudTransport
+      .releaseDevice(storeId, deviceId)
+      .catch(() => undefined);
+  };
   let restored: Awaited<ReturnType<typeof restoreFromCloud>>;
   try {
     restored = await restoreFromCloud(localDatabase, cloudTransport, storeId);
   } catch (error) {
-    // Free the plan slot so a replacement kiosk can register.
-    await cloudTransport
-      .releaseDevice(storeId, deviceId)
-      .catch(() => undefined);
+    await releaseNewRegistration();
     throw error;
   }
   if (!restored.ok && !restored.message.includes('No cloud events')) {
-    await cloudTransport
-      .releaseDevice(storeId, deviceId)
-      .catch(() => undefined);
+    await releaseNewRegistration();
     throw new Error(restored.message);
   }
   localDatabase.setDeviceReceiptPrefix(prefix);
